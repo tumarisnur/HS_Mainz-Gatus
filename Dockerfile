@@ -1,6 +1,7 @@
 # Build the go application into a binary
-FROM golang:alpine AS builder
-RUN apk --update add ca-certificates
+# Feste, gepatchte Go-Version (statt "golang:alpine"), damit jedes Image mit derselben sicheren Toolchain gebaut wird
+FROM golang:1.26.12-alpine AS builder
+RUN apk --no-cache add ca-certificates
 WORKDIR /app
 COPY . ./
 RUN go mod tidy -diff
@@ -19,4 +20,6 @@ ENV GATUS_CONFIG_PATH=""
 ENV GATUS_LOG_LEVEL="INFO"
 ENV PORT="8080"
 EXPOSE ${PORT}
+# Least Privilege: als unprivilegierter Benutzer "nobody" starten; Gatus nutzt dann automatisch unprivilegiertes ICMP
+USER 65534:65534
 ENTRYPOINT ["/gatus"]

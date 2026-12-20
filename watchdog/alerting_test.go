@@ -709,9 +709,9 @@ func TestHandleAlertingOnExternalEndpointConversionPreservesReminderInterval(t *
 		Group: "g",
 		Alerts: []*alert.Alert{
 			{
-				Type:                   alert.TypeCustom,
-				Enabled:                &enabled,
-				FailureThreshold:       1,
+				Type:                    alert.TypeCustom,
+				Enabled:                 &enabled,
+				FailureThreshold:        1,
 				MinimumReminderInterval: time.Hour,
 			},
 		},

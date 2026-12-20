@@ -145,6 +145,8 @@ flowchart LR
 - **Release-Automatisierung** (Changelog aus Conventional Commits, z. B. release-please) → Teil E.
 
 ## 4. Demo
+**Ergebnis erster Lauf** ([Run #1](https://github.com/tumarisnur/HS_Mainz-Gatus/actions/runs/50637370426), Branch `TN/test`): alle Stufen grün in ca. 7,5 min – Lint 1:26 min, Tests 2:40 min (Coverage **75,0 %** ≥ 70 %), 4 Builds parallel ~1 min, Docker-Image 27,4 MB, Smoke-Test `{"status":"UP"}`; Stufe 5 korrekt *skipped* (kein `master`).
+
 1. Push auf einen Branch → GitHub → **Actions** → Workflow **ci** öffnen.
 2. Graph zeigen: Stufen 1–4 grün, Stufe 5 „skipped“ (kein `master`).
 3. Job-Summary von Stufe 2 → Coverage-Wert; Artefakte unten auf der Seite herunterladen.

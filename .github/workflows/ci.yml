@@ -1,0 +1,188 @@
+# CI/CD pipeline (HS Mainz SE group work, part A).
+# Stages: lint -> test (coverage gate) -> build (cross-compile) + docker (image + smoke test) -> deliver (GHCR, master only)
+name: ci
+on:
+  push:
+    branches: ['**']
+    paths-ignore:
+      - '*.md'
+      - 'docs/**'
+      - '.examples/**'
+  pull_request:
+    paths-ignore:
+      - '*.md'
+      - 'docs/**'
+      - '.examples/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: 1.26.3
+  COVERAGE_THRESHOLD: 70
+
+jobs:
+  lint:
+    name: 1 Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Check formatting (gofmt)
+        run: |
+          unformatted=$(gofmt -l $(git ls-files '*.go' | grep -v '^vendor/'))
+          if [ -n "$unformatted" ]; then
+            echo "::error::The following files are not gofmt-formatted (run 'gofmt -w <file>'):"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: Static analysis (go vet)
+        run: go vet ./...
+      - name: Check go.mod/go.sum are tidy
+        run: go mod tidy -diff
+
+  test:
+    name: 2 Test & Coverage
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Run tests (race detector + coverage)
+        # sudo is required because one of the tests uses ping (ICMP), see test.yml
+        run: sudo env "PATH=$PATH" "GOROOT=$GOROOT" go test ./... -race -covermode=atomic -coverprofile=coverage.out
+      - name: Coverage gate
+        run: |
+          total=$(go tool cover -func=coverage.out | awk '/^total:/ { gsub("%", "", $3); print $3 }')
+          echo "### Test coverage: ${total}% (minimum: ${COVERAGE_THRESHOLD}%)" >> "$GITHUB_STEP_SUMMARY"
+          if awk -v t="$total" -v min="$COVERAGE_THRESHOLD" 'BEGIN { exit !(t + 0 < min + 0) }'; then
+            echo "::error::Coverage ${total}% is below the threshold of ${COVERAGE_THRESHOLD}%"
+            exit 1
+          fi
+          echo "Coverage ${total}% >= ${COVERAGE_THRESHOLD}%"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: coverage.out
+          retention-days: 14
+
+  build:
+    name: 3 Build (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: windows, goarch: amd64 }
+          - { goos: darwin, goarch: arm64 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Cross-compile binary
+        env:
+          CGO_ENABLED: 0
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          ext=""; [ "$GOOS" = "windows" ] && ext=".exe"
+          go build -trimpath -ldflags="-s -w" -o "dist/gatus-${GOOS}-${GOARCH}${ext}" .
+          ls -lh dist/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gatus-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/
+          retention-days: 14
+
+  docker:
+    name: 4 Docker image & smoke test
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build image (not pushed)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          push: false
+          tags: gatus:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test (start container, check /health and API)
+        run: |
+          docker run -d --name gatus -p 8080:8080 gatus:ci
+          healthy=0
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/health; then healthy=1; break; fi
+            sleep 2
+          done
+          echo
+          docker logs gatus
+          if [ "$healthy" != 1 ]; then
+            echo "::error::Container did not become healthy"
+            exit 1
+          fi
+          curl -fsS http://localhost:8080/api/v1/endpoints/statuses | head -c 300
+          echo
+          docker image ls gatus:ci
+      - name: Stop container
+        if: always()
+        run: docker rm -f gatus || true
+
+  deliver:
+    name: 5 Deliver to GHCR
+    needs: [build, docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - name: Get image repository
+        run: echo "IMAGE=$(echo "ghcr.io/${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+      - uses: docker/login-action@v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=sha
+            type=raw,value=latest
+      - name: Build and push image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha

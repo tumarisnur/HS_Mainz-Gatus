@@ -1,6 +1,7 @@
-# CI/CD pipeline (HS Mainz SE group work, part A; integrates part B IaC and part C monitoring).
-# Stages: lint + IaC/monitoring config -> test (coverage gate) -> build (cross-compile) + docker (image + smoke test)
-#         -> staging (deploy full IaC stack with the new image + acceptance test) -> deliver (GHCR: dev -> :dev, master -> :latest)
+# CI/CD pipeline (HS Mainz SE group work, part A; integrates part B IaC, part C monitoring and part D DevSecOps).
+# Stages: lint + security scans + IaC/monitoring config -> test (coverage gate) -> build (cross-compile)
+#         + docker (image + smoke test + image scan + SBOM) -> staging (deploy full IaC stack with the new image + acceptance test)
+#         -> deliver (GHCR: dev -> :dev, master -> :latest)
 name: ci
 on:
   push:
@@ -24,8 +25,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GO_VERSION: 1.26.3
   COVERAGE_THRESHOLD: 70
+  TRIVY_IMAGE: aquasec/trivy:0.77.0
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1
 
 jobs:
   lint:
@@ -36,7 +38,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
       - name: Check formatting (gofmt)
         run: |
           unformatted=$(gofmt -l $(git ls-files '*.go' | grep -v '^vendor/'))
@@ -49,6 +51,38 @@ jobs:
         run: go vet ./...
       - name: Check go.mod/go.sum are tidy
         run: go mod tidy -diff
+
+  security:
+    # Teil D: Shift Left – Sicherheitsprüfungen laufen bei jedem Push parallel zu Lint und brechen die Pipeline bei Funden ab
+    name: 1 Security scans
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # vollständige Historie für den Secret-Scan der eigenen Commits
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Known vulnerabilities in Go code and dependencies (govulncheck)
+        # meldet nur Schwachstellen, die der Code tatsächlich aufruft (Erreichbarkeitsanalyse)
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: Secrets in the current files (gitleaks)
+        run: docker run --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" dir . --config .gitleaks.toml --redact --no-banner
+      - name: Secrets in our commits on top of upstream (gitleaks)
+        run: |
+          git fetch --no-tags origin master
+          docker run --rm -v "$PWD:/repo" -w /repo \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
+            "$GITLEAKS_IMAGE" git . --log-opts="origin/master..HEAD" --config .gitleaks.toml --redact --no-banner
+      - name: Vulnerable dependencies – Go modules and npm runtime packages (Trivy)
+        run: |
+          docker run --rm -v "$PWD:/src:ro" "$TRIVY_IMAGE" fs --scanners vuln \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /src
+      - name: Misconfigurations in Dockerfile and IaC (Trivy)
+        run: |
+          docker run --rm -v "$PWD:/src:ro" "$TRIVY_IMAGE" config \
+            --severity HIGH,CRITICAL --exit-code 1 --skip-dirs /src/.examples /src
 
   iac-config:
     # Teil B + C: Infrastructure/Monitoring as Code – Konfigurationen werden wie Code geprüft und getestet
@@ -91,7 +125,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
       - name: Run tests (race detector + coverage)
         # sudo is required because one of the tests uses ping (ICMP), see test.yml
         run: sudo env "PATH=$PATH" "GOROOT=$GOROOT" go test ./... -race -covermode=atomic -coverprofile=coverage.out
@@ -127,7 +161,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
       - name: Cross-compile binary
         env:
           CGO_ENABLED: 0
@@ -180,6 +214,27 @@ jobs:
       - name: Stop container
         if: always()
         run: docker rm -f gatus || true
+      - name: Vulnerabilities in the image (Trivy)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 gatus:ci
+      - name: Image must not run as root
+        run: |
+          user=$(docker image inspect gatus:ci --format '{{.Config.User}}')
+          echo "Image user: ${user:-root}"
+          if [ -z "$user" ] || [ "$user" = "root" ] || [ "${user%%:*}" = "0" ]; then
+            echo "::error::The image runs as root"
+            exit 1
+          fi
+      - name: Software Bill of Materials (SBOM, CycloneDX)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" "$TRIVY_IMAGE" image \
+            --format cyclonedx --output /out/sbom.cdx.json gatus:ci
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sbom
+          path: sbom.cdx.json
+          retention-days: 90
       - name: Export image for the staging stage
         run: docker save gatus:ci | gzip > gatus-image.tar.gz
       - uses: actions/upload-artifact@v7
@@ -232,7 +287,7 @@ jobs:
     # Continuous Delivery: dev -> Image :dev für Staging, master -> Image :latest für Produktion.
     # Das Ausrollen auf die Server (iac/environments/*.env) erfolgt nach Freigabe, siehe docs/devops/B-iac.md.
     name: 6 Deliver to GHCR
-    needs: [build, staging]
+    needs: [build, staging, security]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
     timeout-minutes: 60

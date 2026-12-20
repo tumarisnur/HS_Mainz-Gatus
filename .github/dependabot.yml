@@ -1,13 +1,42 @@
 version: 2
+# Teil D: automatische Update-PRs für alle Abhängigkeitsarten des Projekts.
+# Alle PRs zielen auf "dev" (Branch-Modell: Feature/Update -> dev -> master), damit sie dort CI, Security-Scans und Staging durchlaufen.
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
+    target-branch: "dev"
     labels: ["dependencies"]
     schedule:
       interval: "daily"
   - package-ecosystem: "gomod"
     directory: "/"
+    target-branch: "dev"
     open-pull-requests-limit: 3
     labels: ["dependencies"]
     schedule:
       interval: "daily"
+  - package-ecosystem: "npm"
+    directory: "/web/app"
+    target-branch: "dev"
+    open-pull-requests-limit: 3
+    labels: ["dependencies", "area/ui"]
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "docker"
+    directory: "/"
+    target-branch: "dev"
+    labels: ["dependencies"]
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "docker-compose"
+    directory: "/iac"
+    target-branch: "dev"
+    labels: ["dependencies", "area/iac"]
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "terraform"
+    directory: "/iac/terraform"
+    target-branch: "dev"
+    labels: ["dependencies", "area/iac"]
+    schedule:
+      interval: "weekly"

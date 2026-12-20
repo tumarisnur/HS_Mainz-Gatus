@@ -74,18 +74,32 @@ Die initialen Passwörter von PostgreSQL und Grafana werden beim ersten Anlegen
 der jeweiligen Datenbank gesetzt; eine spätere Änderung in `.env` ändert
 bestehende Zugangsdaten nicht automatisch.
 
+## Umgebungen und Server
+
+Dieselben Compose-Dateien laufen in allen Umgebungen; nur die Parameter
+unterscheiden sich:
+
+| Umgebung | Befehl | Gatus-Image |
+| --- | --- | --- |
+| DEV (lokal) | `docker compose up -d` | `twinproduction/gatus:v5.38.0` |
+| Staging | `docker compose --env-file .env --env-file environments/staging.env up -d` | `ghcr.io/tumarisnur/hs_mainz-gatus:dev` (aus der Pipeline) |
+| Prod | `docker compose --env-file .env --env-file environments/prod.env up -d` | `ghcr.io/tumarisnur/hs_mainz-gatus:latest` (aus der Pipeline) |
+
+Den Server für Staging oder Prod stellt Terraform bereit (`terraform/`), der
+laufende Stack lässt sich mit `python tests/acceptance_test.py` prüfen. Details:
+[Teil B – Infrastructure as Code](../docs/devops/B-iac.md).
+
 ## Einordnung
 
 Die Compose-Datei beschreibt Dienste, Netzwerkzugriff und persistente Volumes
 deklarativ und ist in Git versionierbar. Ein erneutes `docker compose up -d`
-gleicht die Container an die Konfiguration an. Docker Compose erstellt jedoch
-keine VM oder Cloud-Infrastruktur und bietet keine vollständige Drift-Erkennung.
-Terraform könnte eine VM ergänzend bereitstellen. Die Dienste laufen lokal;
+gleicht die Container an die Konfiguration an. Docker Compose erstellt keine VM
+oder Cloud-Infrastruktur; dafür ergänzt Terraform (`terraform/`) die
+Bereitstellung des Servers inklusive Drift-Erkennung über `terraform plan`.
 PostgreSQL ist nicht nach außen veröffentlicht und Webports sind an localhost
 gebunden. `sslmode=disable` ist nur für diese lokale Demo vorgesehen.
 
-Das Gatus-Image wird als `stable` bezogen und nicht aus diesem Repository
-gebaut. Da sich `stable` und `postgres:17` ändern können, sind Image-Versionen
-für eine streng reproduzierbare Umgebung auf konkrete Versionen oder Digests
-festzulegen. Ein produktiver Betrieb erfordert zusätzlich unter anderem
-Secret-Management, Backups, TLS und ein geeignetes Zugriffskonzept.
+Alle Images sind auf feste Versionen festgelegt (z. B. Gatus `v5.38.0`,
+PostgreSQL `17.12`), damit sich Umgebungen nicht unbemerkt unterscheiden.
+Ein produktiver Betrieb erfordert zusätzlich unter anderem Secret-Management,
+Backups, TLS und ein geeignetes Zugriffskonzept.

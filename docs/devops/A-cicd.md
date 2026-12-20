@@ -18,10 +18,10 @@
 |---|---|---|---|---|
 | 1 | **Code** | Git + GitHub, Pull Requests, Dependabot | Feature-Branch (`TN/ci_cd`) → Pull Request nach `dev` → Review → später `dev` nach `master` | vorhanden |
 | 2 | **Build** | `go build` in `test.yml`, Docker-Multi-Stage-Build | Cross-Build für 4 Plattformen + Docker-Image als Artefakt | **umgesetzt** |
-| 3 | **Test & Quality** | Unit-Tests mit `-race` | + Linter/statische Analyse (`gofmt`, `go vet`) + Coverage-Gate ≥ 70 % + Smoke-Test des Containers | **umgesetzt** |
-| 4 | **Deliver & Release** | Image → Docker Hub/GHCR (`latest`), Releases per Git-Tag | Image → GHCR (`:sha`, `:latest`) nur von `master`; Freigabe über GitHub-Environment `production` | **umgesetzt** |
-| 5 | **Deploy** | keins (Betreiber zieht Image selbst) | automatisch nach **Staging**, manuell nach **Prod** (Docker Compose/Terraform aus Teil B) | Konzept |
-| 6 | **Operate** | Betrieb als Container, Konfiguration per YAML | Betrieb über IaC (Teil B) | Konzept |
+| 3 | **Test & Quality** | Unit-Tests mit `-race` | + Linter/statische Analyse (`gofmt`, `go vet`) + Coverage-Gate ≥ 70 % + Smoke-Test des Containers + Tests der IaC- und Monitoring-Konfiguration | **umgesetzt** |
+| 4 | **Deliver & Release** | Image → Docker Hub/GHCR (`latest`), Releases per Git-Tag | Abnahme in Staging (Stufe 5), dann Image → GHCR: `dev` → `:dev`, `master` → `:latest` (+ `:sha`); Freigabe über GitHub-Environments `staging`/`production` | **umgesetzt** |
+| 5 | **Deploy** | keins (Betreiber zieht Image selbst) | automatisch in eine **kurzlebige Staging-Umgebung** (Stufe 5, IaC aus Teil B); Server per `terraform apply` mit `staging`/`prod`-Parametern, Prod nach **manueller Freigabe** ([Teil B](B-iac.md)) | **umgesetzt** (Staging), Server: IaC fertig, nicht auf AWS ausgeführt |
+| 6 | **Operate** | Betrieb als Container, Konfiguration per YAML | Betrieb über IaC (Docker Compose + Terraform, [Teil B](B-iac.md)) | **umgesetzt** (Teil B) |
 | 7 | **Monitor** | Gatus liefert `/health` + Prometheus-`/metrics` | Prometheus + Grafana + Alertmanager + Loki ([Teil C](C-monitoring.md)) | **umgesetzt** (Teil C) |
 | 8 | **Plan** | GitHub Issues, Labeler | Issues/Feedback aus Monitoring → nächster Sprint | vorhanden |
 
@@ -29,11 +29,11 @@
 
 | Umgebung | Bei uns |
 |---|---|
-| **DEV** | Lokaler Rechner: `go run main.go` bzw. `gatus.exe` mit `config.yaml` |
+| **DEV** | Lokaler Rechner: `go run main.go` bzw. `gatus.exe` mit `config.yaml`; kompletter Stack per `docker compose up -d` in `iac/` |
 | **BUILD** | GitHub-Actions-Runner (Stufe 1 + 3): kompiliert, führt nicht aus |
 | **TEST** | GitHub-Actions-Runner (Stufe 2 + 4): Unit-Tests nach jedem Push, Container-Smoke-Test |
-| **QA / STAGING** | Konzept: eigene Gatus-Instanz (Docker Compose, Teil B) mit `:sha`-Image, automatisch nach jedem `master`-Build |
-| **PROD** | Konzept: Gatus-Instanz mit freigegebenem Image; Deployment erst nach Approval im Environment `production` |
+| **QA / STAGING** | **Stufe 5:** kurzlebige Umgebung mit dem kompletten Stack (Teil B + C) und dem neuen Image, automatischer Abnahmetest; dauerhaft: Staging-Server mit Image `:dev` (`iac/environments/staging.env`, Terraform) |
+| **PROD** | Server mit Image `:latest` (`iac/environments/prod.env`, Terraform); Ausrollen erst nach Freigabe im Environment `production` |
 
 ### Abgleich mit „Häufige Fehler“ und „Best Practices“ (C06)
 
@@ -42,7 +42,7 @@
 | Fehlende Tests / unzureichende Testabdeckung | Tests vorhanden, Abdeckung aber nie gemessen (`watchdog` nur 28 %) | Coverage-Report + Gate ≥ 70 % |
 | Manuelle Eingriffe in der Pipeline | Formatierung nur manuell | `gofmt`-Gate statt manueller Korrektur |
 | Keine Versionskontrolle von Pipeline/Konfiguration | ✔ Workflows liegen im Repo | Pipeline ebenfalls als Code (`ci.yml`) |
-| Gleiche Umgebung für Test und Produktion | Kein Staging; Image geht direkt in die Registry | Staging- und Prod-Umgebung getrennt (Konzept) |
+| Gleiche Umgebung für Test und Produktion | Kein Staging; Image geht direkt in die Registry | getrennte Umgebungen: kurzlebiges Staging in Stufe 5, Staging-/Prod-Server mit eigenen Parametern (Teil B) |
 | Schlechte Fehlermeldungen / Logging | Rohe Test-Ausgabe | `::error::`-Meldungen mit Handlungsanweisung, Job-Summary, Container-Logs im Smoke-Test |
 
 ### Toolwahl: Warum GitHub Actions (und nicht Jenkins)?
@@ -102,53 +102,66 @@ Umgesetzt in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml). Läuf
 
 ```mermaid
 flowchart LR
-    push([Push / PR]) --> L
+    push([Push / PR]) --> L & K
     subgraph CI [Continuous Integration]
         L[1 Lint<br/>gofmt · go vet · go mod tidy] --> T[2 Test & Coverage<br/>go test -race<br/>Gate ≥ 70 %]
+        K[1 IaC & Monitoring<br/>Terraform-Tests · promtool · amtool]
         T --> B[3 Build<br/>Cross-Compile<br/>linux/windows/darwin]
         T --> D[4 Docker<br/>Image bauen +<br/>Smoke-Test /health]
     end
-    subgraph CD [Continuous Delivery]
-        B --> R{master?}
-        D --> R
-        R -->|ja| P[5 Deliver<br/>Push nach GHCR<br/>:sha + :latest]
-        R -->|nein| S([Stopp – nur Feedback])
+    subgraph ST [Staging – Teil B + C]
+        D --> S5[5 Staging<br/>ganzen Stack per IaC<br/>mit neuem Image starten<br/>+ Abnahmetest + Alarm-Test]
+        K --> S5
     end
-    P --> REG[(ghcr.io)]
+    subgraph CD [Continuous Delivery]
+        S5 --> R{Branch?}
+        B --> R
+        R -->|dev| P1[6 Deliver<br/>GHCR :dev<br/>Environment staging]
+        R -->|master| P2[6 Deliver<br/>GHCR :latest<br/>Environment production]
+        R -->|sonst| S([Stopp – nur Feedback])
+    end
+    P1 --> SRV1[Staging-Server<br/>terraform apply<br/>environments/staging]
+    P2 -->|manuelle Freigabe| SRV2[Prod-Server<br/>terraform apply<br/>environments/prod]
 ```
 
 | Stufe | Job | Zweck | Bricht ab wenn … |
 |---|---|---|---|
 | 1 | **Lint** | Code-Qualität früh prüfen (schnellster Job zuerst = „fail fast“) | Datei nicht `gofmt`-formatiert, `go vet` meldet Fehler, `go.mod` nicht aufgeräumt |
-| 1 | **Monitoring config & alert tests** (seit Teil C, parallel zu Lint) | Monitoring as Code: Prometheus-/Alertmanager-/Alloy-/Compose-Konfiguration prüfen, Alert-Regeln per `promtool test rules` testen | Konfiguration ungültig oder ein Alert-Test schlägt fehl |
+| 1 | **IaC & monitoring config** (parallel zu Lint) | Infrastructure/Monitoring as Code: `terraform fmt/validate/test`, Prometheus-/Alertmanager-/Alloy-/Compose-Konfiguration prüfen, Alert-Regeln per `promtool test rules` testen | Konfiguration ungültig oder ein Terraform-/Alert-Test schlägt fehl |
 | 2 | **Test & Coverage** | Unit-Tests mit Race-Detector, Coverage-Report als Artefakt | ein Test rot **oder** Coverage < 70 % |
 | 3 | **Build** (Matrix) | Binaries für 4 Plattformen als Download-Artefakte | Kompilierung schlägt fehl |
-| 4 | **Docker & Smoke-Test** | Image bauen, Container starten, `/health` und API abfragen | Container wird nicht „UP“ |
-| 5 | **Deliver** | Image in GitHub Container Registry veröffentlichen (Environment `production`) | – (läuft nur auf `master`) |
+| 4 | **Docker & Smoke-Test** | Image bauen, Container starten, `/health` und API abfragen; Image an Stufe 5 weitergeben | Container wird nicht „UP“ |
+| 5 | **Staging deploy & acceptance test** | **Deployment in eine Testumgebung (C06 „Delivery“):** der komplette Stack aus Teil B + C wird per `docker compose up` mit dem **neuen** Image gestartet; [Abnahmetest](../../iac/tests/acceptance_test.py) prüft Gatus, Health-Checks, Prometheus, Alertmanager, Grafana, Loki und einen echten Alarm-Durchlauf; danach wird die Umgebung gelöscht | eine Abnahmeprüfung schlägt fehl |
+| 6 | **Deliver** | Image in GitHub Container Registry veröffentlichen: `dev` → `:dev` (Environment `staging`), `master` → `:latest` (Environment `production`) | – (nur bei Push auf `dev`/`master`) |
 
 **Design-Entscheidungen**
 - **Fail fast:** Lint vor Tests, Tests vor Build/Docker – teure Jobs laufen nur, wenn billige grün sind.
 - **Parallelisierung:** Build-Matrix und Docker laufen parallel nach den Tests.
+- **Gleiche IaC in Staging und Produktion:** Stufe 5 nutzt dieselben Compose-Dateien wie die Server (Teil B) – nur das Image (`GATUS_IMAGE`) unterscheidet sich.
 - **Least Privilege:** global nur `contents: read`; Schreibrecht `packages: write` nur im Deliver-Job.
 - **`concurrency`:** ein neuer Push bricht den alten Lauf desselben Branches ab (spart Runner-Zeit).
 - **Caching:** Docker-Layer-Cache über `type=gha`, Go-Cache über `setup-go`.
 - **Artefakte:** Coverage-Report und Binaries 14 Tage abrufbar; Coverage steht in der Job-Summary.
-- **Environment `production`:** In den Repo-Einstellungen kann eine manuelle Freigabe (Required Reviewer) aktiviert werden → kontrolliertes Continuous *Delivery* statt blindem Deployment.
+- **Wegwerf-Geheimnisse:** Stufe 5 erzeugt pro Lauf zufällige Passwörter (maskiert im Log).
+- **Environments `staging`/`production`:** In den Repo-Einstellungen kann für `production` eine manuelle Freigabe (Required Reviewer) aktiviert werden → kontrolliertes Continuous *Delivery* statt blindem Deployment.
 
 ### Behobene Pipeline-Fehler
 - **gofmt:** Die 16 Dateien wurden mit `gofmt -w` formatiert (reine Formatierung, keine Logikänderung) – sonst wäre Stufe 1 sofort rot.
 - **`benchmark.yml`:** `repository`/`ref` an den `checkout`-Schritt verschoben.
 
 ## 3. Ausblick (nicht umgesetzt)
-- **Echtes Deployment (CD):** nach Stufe 5 automatisch auf einen Server/Kubernetes ausrollen → hängt an Teil B (IaC).
+- **Automatisches Ausrollen auf den Staging-Server** direkt aus der Pipeline (GitHub OIDC → AWS, `terraform apply`) – derzeit startet Stufe 5 die Staging-Umgebung auf dem Runner, der Server wird per `terraform apply` ausgerollt (Teil B).
 - **Security-Scans** (CodeQL, `govulncheck`, Trivy) als weitere Stufe → Teil D (DevSecOps).
 - **Flaky Tests** isolieren (Netzwerkzugriffe mocken) und Windows-Runner in die Test-Matrix aufnehmen.
 - **Release-Automatisierung** (Changelog aus Conventional Commits, z. B. release-please) → Teil E.
 
 ## 4. Demo
-**Ergebnis erster Lauf** ([Run #1](https://github.com/tumarisnur/HS_Mainz-Gatus/actions/runs/50637370426), damals Branch `TN/test`, inzwischen umbenannt in `TN/ci_cd`): alle Stufen grün in 7:42 min – Lint 1:26 min, Tests 2:36 min (Coverage **75,0 %** ≥ 70 %), 4 Builds parallel ~1 min, Docker-Image 27,4 MB, Smoke-Test `{"status":"UP"}`; Stufe 5 korrekt *skipped* (kein `master`).
+**Ergebnis erster Lauf** ([Run #1](https://github.com/tumarisnur/HS_Mainz-Gatus/actions/runs/50637370426), damals Branch `TN/test`, inzwischen umbenannt in `TN/ci_cd`): alle Stufen grün in 7:42 min – Lint 1:26 min, Tests 2:36 min (Coverage **75,0 %** ≥ 70 %), 4 Builds parallel ~1 min, Docker-Image 27,4 MB, Smoke-Test `{"status":"UP"}`; Deliver korrekt *skipped* (kein `master`).
+
+<!-- STAGINGLAUF -->
 
 1. Push auf einen Branch → GitHub → **Actions** → Workflow **ci** öffnen.
-2. Graph zeigen: Stufen 1–4 grün, Stufe 5 „skipped“ (kein `master`).
-3. Job-Summary von Stufe 2 → Coverage-Wert; Artefakte unten auf der Seite herunterladen.
-4. Fehlerfall zeigen: eine Datei absichtlich falsch einrücken → Stufe 1 rot, alle weiteren Stufen laufen nicht.
+2. Graph zeigen: Stufen 1–5 grün, Stufe 6 „skipped“ (kein `dev`/`master`).
+3. Stufe 5 öffnen: Abnahmetest mit `[OK]`-Zeilen, inkl. echtem Alarm über ntfy.
+4. Job-Summary von Stufe 2 → Coverage-Wert; Artefakte unten auf der Seite herunterladen.
+5. Fehlerfall zeigen: eine Datei absichtlich falsch einrücken → Stufe 1 rot, alle weiteren Stufen laufen nicht.

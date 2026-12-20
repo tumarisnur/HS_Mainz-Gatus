@@ -9,7 +9,7 @@ import (
 	"github.com/TwiN/gatus/v5/client"
 	"github.com/TwiN/gatus/v5/config/endpoint"
 	"github.com/TwiN/gatus/v5/test"
-	"github.com/google/go-github/v48/github"
+	"github.com/google/go-github/v86/github"
 )
 
 func TestAlertProvider_Validate(t *testing.T) {

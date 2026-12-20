@@ -1,5 +1,6 @@
-# CI/CD pipeline (HS Mainz SE group work, part A).
-# Stages: lint + monitoring config -> test (coverage gate) -> build (cross-compile) + docker (image + smoke test) -> deliver (GHCR, master only)
+# CI/CD pipeline (HS Mainz SE group work, part A; integrates part B IaC and part C monitoring).
+# Stages: lint + IaC/monitoring config -> test (coverage gate) -> build (cross-compile) + docker (image + smoke test)
+#         -> staging (deploy full IaC stack with the new image + acceptance test) -> deliver (GHCR: dev -> :dev, master -> :latest)
 name: ci
 on:
   push:
@@ -49,13 +50,23 @@ jobs:
       - name: Check go.mod/go.sum are tidy
         run: go mod tidy -diff
 
-  monitoring-config:
-    # Teil C: Monitoring as Code – Konfigurationen und Alert-Regeln werden wie Code geprüft und getestet
-    name: 1 Monitoring config & alert tests
+  iac-config:
+    # Teil B + C: Infrastructure/Monitoring as Code – Konfigurationen werden wie Code geprüft und getestet
+    name: 1 IaC & monitoring config
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      TERRAFORM_IMAGE: hashicorp/terraform:1.17.3
     steps:
       - uses: actions/checkout@v7
+      - name: Terraform format (terraform fmt)
+        run: docker run --rm -v "$PWD/iac/terraform:/tf" -w /tf "$TERRAFORM_IMAGE" fmt -check -recursive
+      - name: Terraform init and validate
+        run: |
+          docker run --rm -v "$PWD/iac/terraform:/tf" -w /tf "$TERRAFORM_IMAGE" init -backend=false -input=false
+          docker run --rm -v "$PWD/iac/terraform:/tf" -w /tf "$TERRAFORM_IMAGE" validate
+      - name: Terraform tests with mock providers (terraform test)
+        run: docker run --rm -v "$PWD/iac/terraform:/tf" -w /tf "$TERRAFORM_IMAGE" test
       - name: Prometheus config and alert rules (promtool check)
         run: docker run --rm -v "$PWD/iac/monitoring:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.5.0 check config /etc/prometheus/prometheus.yml
       - name: Alert rule unit tests (promtool test rules)
@@ -169,14 +180,63 @@ jobs:
       - name: Stop container
         if: always()
         run: docker rm -f gatus || true
+      - name: Export image for the staging stage
+        run: docker save gatus:ci | gzip > gatus-image.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gatus-image
+          path: gatus-image.tar.gz
+          retention-days: 1
+
+  staging:
+    # Teil A + B + C: das neue Image wird mit der IaC-Beschreibung (compose.yaml + compose.override.yaml)
+    # in einer kurzlebigen Staging-Umgebung ausgerollt und von außen abgenommen
+    name: 5 Staging deploy & acceptance test
+    needs: [docker, iac-config]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: iac
+    env:
+      GATUS_IMAGE: gatus:ci
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: gatus-image
+          path: iac
+      - name: Load image built in stage 4
+        run: gunzip -c gatus-image.tar.gz | docker load
+      - name: Generate throwaway secrets for this run
+        run: |
+          for name in POSTGRES_PASSWORD GRAFANA_PASSWORD; do
+            value=$(openssl rand -hex 16)
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+      - name: Deploy stack (docker compose up)
+        run: docker compose up -d --wait --wait-timeout 300
+      - name: Acceptance test (incl. real alert round trip)
+        run: python3 tests/acceptance_test.py --expect-image gatus:ci --alert-test
+      - name: Show stack state on failure
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail 80
+      - name: Tear down staging environment
+        if: always()
+        run: docker compose down -v
 
   deliver:
-    name: 5 Deliver to GHCR
-    needs: [build, docker, monitoring-config]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    # Continuous Delivery: dev -> Image :dev für Staging, master -> Image :latest für Produktion.
+    # Das Ausrollen auf die Server (iac/environments/*.env) erfolgt nach Freigabe, siehe docs/devops/B-iac.md.
+    name: 6 Deliver to GHCR
+    needs: [build, staging]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    environment: production
+    environment: ${{ github.ref == 'refs/heads/master' && 'production' || 'staging' }}
     permissions:
       contents: read
       packages: write
@@ -198,7 +258,8 @@ jobs:
           images: ${{ env.IMAGE }}
           tags: |
             type=sha
-            type=raw,value=latest
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' }}
       - name: Build and push image
         uses: docker/build-push-action@v7
         with:

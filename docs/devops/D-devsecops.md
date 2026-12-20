@@ -107,7 +107,12 @@ In [`iac/compose.yaml`](../../iac/compose.yaml) läuft Gatus zusätzlich mit `us
 
 Bereits aus Teil A–C vorhanden: Least-Privilege-Rechte in der Pipeline (`contents: read`, Schreibrechte nur im Deliver-Job), Wegwerf-Passwörter je Pipeline-Lauf (im Log maskiert), Web-Oberflächen nur an `127.0.0.1`, Server nur per SSH aus erlaubtem IP-Bereich, verschlüsselte Festplatte, IMDSv2 (Teil B), Alarm bei ablaufenden TLS-Zertifikaten (Teil C).
 
-<!-- PIPELINELAUF -->
+### 4.6 Nachweis in der Pipeline
+[Run #14](https://github.com/tumarisnur/HS_Mainz-Gatus/actions/runs/50659566045) (Branch `TN/devsecops`) – alle Stufen grün:
+- **Security scans** (55 s): govulncheck 0 Lücken, gitleaks (Dateien + eigene Commits) 0 Funde, Trivy-Abhängigkeiten 0 HIGH/CRITICAL, Trivy-Konfiguration 0 HIGH/CRITICAL.
+- **Docker:** Image mit neuem Dockerfile gebaut, Smoke-Test als Benutzer `65534`, Trivy-Image-Scan ohne Befund, SBOM als Artefakt.
+- **Staging:** kompletter Stack mit dem gehärteten Pipeline-Image, Abnahmetest inkl. Alarm-Durchlauf bestanden.
+- **CodeQL:** 161 Sicherheitsregeln (Go 35, JavaScript/TypeScript 103, GitHub Actions 23) – **0 Funde**.
 
 ## 5. Prozess: Umgang mit Funden
 

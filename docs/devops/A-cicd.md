@@ -102,12 +102,13 @@ Umgesetzt in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml). Läuf
 
 ```mermaid
 flowchart LR
-    push([Push / PR]) --> L & K
+    push([Push / PR]) --> L & K & SC
     subgraph CI [Continuous Integration]
         L[1 Lint<br/>gofmt · go vet · go mod tidy] --> T[2 Test & Coverage<br/>go test -race<br/>Gate ≥ 70 %]
         K[1 IaC & Monitoring<br/>Terraform-Tests · promtool · amtool]
+        SC[1 Security scans – Teil D<br/>govulncheck · gitleaks · Trivy]
         T --> B[3 Build<br/>Cross-Compile<br/>linux/windows/darwin]
-        T --> D[4 Docker<br/>Image bauen +<br/>Smoke-Test /health]
+        T --> D[4 Docker<br/>Image bauen · Smoke-Test<br/>Image-Scan · SBOM]
     end
     subgraph ST [Staging – Teil B + C]
         D --> S5[5 Staging<br/>ganzen Stack per IaC<br/>mit neuem Image starten<br/>+ Abnahmetest + Alarm-Test]
@@ -116,6 +117,7 @@ flowchart LR
     subgraph CD [Continuous Delivery]
         S5 --> R{Branch?}
         B --> R
+        SC --> R
         R -->|dev| P1[6 Deliver<br/>GHCR :dev<br/>Environment staging]
         R -->|master| P2[6 Deliver<br/>GHCR :latest<br/>Environment production]
         R -->|sonst| S([Stopp – nur Feedback])
@@ -128,9 +130,10 @@ flowchart LR
 |---|---|---|---|
 | 1 | **Lint** | Code-Qualität früh prüfen (schnellster Job zuerst = „fail fast“) | Datei nicht `gofmt`-formatiert, `go vet` meldet Fehler, `go.mod` nicht aufgeräumt |
 | 1 | **IaC & monitoring config** (parallel zu Lint) | Infrastructure/Monitoring as Code: `terraform fmt/validate/test`, Prometheus-/Alertmanager-/Alloy-/Compose-Konfiguration prüfen, Alert-Regeln per `promtool test rules` testen | Konfiguration ungültig oder ein Terraform-/Alert-Test schlägt fehl |
+| 1 | **Security scans** (parallel, [Teil D](D-devsecops.md)) | bekannte Lücken in Go-Code und Abhängigkeiten (govulncheck, Trivy), Geheimnisse in Dateien und eigenen Commits (gitleaks), Fehlkonfiguration in Dockerfile/Terraform (Trivy config) | erreichbare Lücke, HIGH/CRITICAL mit Fix, gefundenes Geheimnis oder Fehlkonfiguration |
 | 2 | **Test & Coverage** | Unit-Tests mit Race-Detector, Coverage-Report als Artefakt | ein Test rot **oder** Coverage < 70 % |
 | 3 | **Build** (Matrix) | Binaries für 4 Plattformen als Download-Artefakte | Kompilierung schlägt fehl |
-| 4 | **Docker & Smoke-Test** | Image bauen, Container starten, `/health` und API abfragen; Image an Stufe 5 weitergeben | Container wird nicht „UP“ |
+| 4 | **Docker & Smoke-Test** | Image bauen, Container starten, `/health` und API abfragen; **Image-Scan** (Trivy), Prüfung „kein root“, **SBOM** (CycloneDX) als Artefakt; Image an Stufe 5 weitergeben | Container wird nicht „UP“, Image hat HIGH/CRITICAL-Lücke mit Fix oder läuft als root |
 | 5 | **Staging deploy & acceptance test** | **Deployment in eine Testumgebung (C06 „Delivery“):** der komplette Stack aus Teil B + C wird per `docker compose up` mit dem **neuen** Image gestartet; [Abnahmetest](../../iac/tests/acceptance_test.py) prüft Gatus, Health-Checks, Prometheus, Alertmanager, Grafana, Loki und einen echten Alarm-Durchlauf; danach wird die Umgebung gelöscht | eine Abnahmeprüfung schlägt fehl |
 | 6 | **Deliver** | Image in GitHub Container Registry veröffentlichen: `dev` → `:dev` (Environment `staging`), `master` → `:latest` (Environment `production`) | – (nur bei Push auf `dev`/`master`) |
 
@@ -151,7 +154,7 @@ flowchart LR
 
 ## 3. Ausblick (nicht umgesetzt)
 - **Automatisches Ausrollen auf den Staging-Server** direkt aus der Pipeline (GitHub OIDC → AWS, `terraform apply`) – derzeit startet Stufe 5 die Staging-Umgebung auf dem Runner, der Server wird per `terraform apply` ausgerollt (Teil B).
-- **Security-Scans** (CodeQL, `govulncheck`, Trivy) als weitere Stufe → Teil D (DevSecOps).
+- **Security-Scans** (CodeQL, `govulncheck`, gitleaks, Trivy) – umgesetzt in [Teil D](D-devsecops.md).
 - **Flaky Tests** isolieren (Netzwerkzugriffe mocken) und Windows-Runner in die Test-Matrix aufnehmen.
 - **Release-Automatisierung** (Changelog aus Conventional Commits, z. B. release-please) → Teil E.
 

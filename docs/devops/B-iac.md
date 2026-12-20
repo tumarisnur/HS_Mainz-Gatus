@@ -130,10 +130,12 @@ Negativtest: Wird IMDSv2 in `main.tf` abgeschaltet, schlägt `terraform test` mi
 
 **Ehrliche Grenze:** Ein echtes `terraform apply` auf AWS wurde nicht ausgeführt (kein AWS-Konto in der Gruppe, Kosten). Geprüft sind Syntax, Provider, Logik (Mock-Tests) und das von cloud-init erzeugte YAML; der Compose-Teil, den cloud-init startet, läuft in jeder Pipeline in der Staging-Stufe.
 
-## 6. Sicherheit (Vorgriff auf Teil D)
+## 6. Sicherheit (Details in [Teil D](D-devsecops.md))
 - Keine Web-Oberfläche ist öffentlich: Ports nur an `127.0.0.1`, Zugriff per SSH-Tunnel; Security Group erlaubt nur SSH aus einem eingeschränkten Bereich (Terraform lehnt `0.0.0.0/0` ab).
 - IMDSv2 erzwungen, Festplatte verschlüsselt, Passwörter zufällig erzeugt und in einer nur für root lesbaren Datei.
-- **Offen für Teil D:** Passwörter stehen im Terraform-State und in den Instanz-Metadaten → Secrets-Manager und verschlüsselter Remote-State (S3 + Locking); Deployment aus GitHub Actions per OIDC statt gespeicherter Zugangsdaten.
+- Gatus-Container gehärtet: unprivilegierter Benutzer, schreibgeschütztes Dateisystem, keine Linux-Capabilities, `no-new-privileges` (`compose.yaml`).
+- Dockerfile und Terraform werden in jeder Pipeline auf Fehlkonfigurationen geprüft (Trivy config: 70 Terraform-Prüfungen bestanden; unbeschränkter ausgehender Verkehr ist bewusst akzeptiert, weil Gatus beliebige externe Ziele prüfen muss).
+- **Offen:** Passwörter stehen im Terraform-State und in den Instanz-Metadaten → Secrets-Manager und verschlüsselter Remote-State (S3 + Locking); Deployment aus GitHub Actions per OIDC statt gespeicherter Zugangsdaten.
 
 ## 7. Herausforderungen und Erfahrungen
 

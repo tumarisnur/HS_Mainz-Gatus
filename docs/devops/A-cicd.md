@@ -3,6 +3,53 @@
 > Gruppenarbeit Software Engineering (HS Mainz, Wirtschaftsinformatik, 3. Semester) – Bereich „Build, Delivery and Deployment“.
 > Aufgabe laut Brief: *„Beschreiben einer CI/CD-Pipeline, die automatisierte Tests, Builds und Deployments für das Projekt ermöglicht.“*
 
+## 0. Einordnung in die Vorlesung (C06 CI/CD)
+
+**Begriffe (nach C06):**
+- **Continuous Integration (CI):** Änderungen regelmäßig zusammenführen; automatischer Build, Tests und Code-Analyse.
+- **Continuous Delivery:** Nach erfolgreichen Tests wird automatisch in eine bereitstellungsfähige Umgebung geliefert – **die Freigabe in Produktion erfolgt manuell**.
+- **Continuous Deployment:** Wie Delivery, aber die Produktion wird **automatisch** aktualisiert.
+
+**Unsere Entscheidung für Gatus: Continuous Delivery.** Gatus ist ein Monitoring-Werkzeug – fällt es aus, sieht niemand mehr Ausfälle anderer Systeme. Deshalb automatisch bis Staging, Produktion erst nach manueller Freigabe.
+
+### Die 8 Kernschritte der Pipeline – angewandt auf Gatus
+
+| # | Kernschritt (C06) | Bei Gatus (Ist) | Unsere Pipeline (Soll) | Status |
+|---|---|---|---|---|
+| 1 | **Code** | Git + GitHub, Pull Requests, Dependabot | Feature-Branches (`TN/test`) → Pull Request → Review | vorhanden |
+| 2 | **Build** | `go build` in `test.yml`, Docker-Multi-Stage-Build | Cross-Build für 4 Plattformen + Docker-Image als Artefakt | **umgesetzt** |
+| 3 | **Test & Quality** | Unit-Tests mit `-race` | + Linter/statische Analyse (`gofmt`, `go vet`) + Coverage-Gate ≥ 70 % + Smoke-Test des Containers | **umgesetzt** |
+| 4 | **Deliver & Release** | Image → Docker Hub/GHCR (`latest`), Releases per Git-Tag | Image → GHCR (`:sha`, `:latest`) nur von `master`; Freigabe über GitHub-Environment `production` | **umgesetzt** |
+| 5 | **Deploy** | keins (Betreiber zieht Image selbst) | automatisch nach **Staging**, manuell nach **Prod** (Docker Compose/Terraform aus Teil B) | Konzept |
+| 6 | **Operate** | Betrieb als Container, Konfiguration per YAML | Betrieb über IaC (Teil B) | Konzept |
+| 7 | **Monitor** | Gatus liefert `/health` + Prometheus-`/metrics` | Prometheus + Grafana + Alerting (Teil C) | Konzept |
+| 8 | **Plan** | GitHub Issues, Labeler | Issues/Feedback aus Monitoring → nächster Sprint | vorhanden |
+
+### Umgebungen (C06) – angewandt auf Gatus
+
+| Umgebung | Bei uns |
+|---|---|
+| **DEV** | Lokaler Rechner: `go run main.go` bzw. `gatus.exe` mit `config.yaml` |
+| **BUILD** | GitHub-Actions-Runner (Stufe 1 + 3): kompiliert, führt nicht aus |
+| **TEST** | GitHub-Actions-Runner (Stufe 2 + 4): Unit-Tests nach jedem Push, Container-Smoke-Test |
+| **QA / STAGING** | Konzept: eigene Gatus-Instanz (Docker Compose, Teil B) mit `:sha`-Image, automatisch nach jedem `master`-Build |
+| **PROD** | Konzept: Gatus-Instanz mit freigegebenem Image; Deployment erst nach Approval im Environment `production` |
+
+### Abgleich mit „Häufige Fehler“ und „Best Practices“ (C06)
+
+| Häufiger Fehler (C06) | Bei Gatus vorher | Gegenmaßnahme in unserer Pipeline |
+|---|---|---|
+| Fehlende Tests / unzureichende Testabdeckung | Tests vorhanden, Abdeckung aber nie gemessen (`watchdog` nur 28 %) | Coverage-Report + Gate ≥ 70 % |
+| Manuelle Eingriffe in der Pipeline | Formatierung nur manuell | `gofmt`-Gate statt manueller Korrektur |
+| Keine Versionskontrolle von Pipeline/Konfiguration | ✔ Workflows liegen im Repo | Pipeline ebenfalls als Code (`ci.yml`) |
+| Gleiche Umgebung für Test und Produktion | Kein Staging; Image geht direkt in die Registry | Staging- und Prod-Umgebung getrennt (Konzept) |
+| Schlechte Fehlermeldungen / Logging | Rohe Test-Ausgabe | `::error::`-Meldungen mit Handlungsanweisung, Job-Summary, Container-Logs im Smoke-Test |
+
+### Toolwahl: Warum GitHub Actions (und nicht Jenkins)?
+- Code liegt bereits auf GitHub; Gatus nutzt bereits Actions → keine zusätzliche Infrastruktur.
+- Jenkins (C06): flexibel, aber „komplexe Konfiguration“, eigener Server und viele Plugins nötig.
+- Actions bietet Runner, Secrets, Artefakte, Container Registry (GHCR) und Environments mit Freigaben aus einer Hand.
+
 ## 1. Ist-Analyse: Was Gatus bereits mitbringt
 
 Gatus nutzt **GitHub Actions** (`.github/workflows/`). Die Pipeline ist auf mehrere Workflows verteilt, die über Events verkettet sind:

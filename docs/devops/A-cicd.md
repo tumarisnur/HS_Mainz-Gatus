@@ -158,7 +158,7 @@ flowchart LR
 ## 4. Demo
 **Ergebnis erster Lauf** ([Run #1](https://github.com/tumarisnur/HS_Mainz-Gatus/actions/runs/50637370426), damals Branch `TN/test`, inzwischen umbenannt in `TN/ci_cd`): alle Stufen grün in 7:42 min – Lint 1:26 min, Tests 2:36 min (Coverage **75,0 %** ≥ 70 %), 4 Builds parallel ~1 min, Docker-Image 27,4 MB, Smoke-Test `{"status":"UP"}`; Deliver korrekt *skipped* (kein `master`).
 
-<!-- STAGINGLAUF -->
+**Ergebnis mit Staging-Stufe** ([Run #10](https://github.com/tumarisnur/HS_Mainz-Gatus/actions/runs/50652766149), Branch `ABC/verbesserung`): alle Stufen grün in 12 min. Stufe 5 startete den kompletten Stack aus Teil B + C mit dem frisch gebauten Image `gatus:ci` in 25 s; der Abnahmetest inkl. echtem Alarm-Durchlauf lief 4 min und endete mit „Abnahmetest BESTANDEN“; danach wurde die Umgebung samt Volumes gelöscht. Die Wegwerf-Passwörter erscheinen im Log nur als `***`. Deliver korrekt *skipped* (kein `dev`/`master`).
 
 1. Push auf einen Branch → GitHub → **Actions** → Workflow **ci** öffnen.
 2. Graph zeigen: Stufen 1–5 grün, Stufe 6 „skipped“ (kein `dev`/`master`).

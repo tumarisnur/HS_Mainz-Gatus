@@ -3035,6 +3035,9 @@ remote:
 ## Deployment
 Many examples can be found in the [.examples](.examples) folder, but this section will focus on the most popular ways of deploying Gatus.
 
+For the local team-project stack with PostgreSQL, Prometheus, and Grafana, see
+the [IaC demo](iac/README.md).
+
 
 ### Docker
 To run Gatus locally with Docker:

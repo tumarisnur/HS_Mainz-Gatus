@@ -16,7 +16,7 @@
 
 | # | Kernschritt (C06) | Bei Gatus (Ist) | Unsere Pipeline (Soll) | Status |
 |---|---|---|---|---|
-| 1 | **Code** | Git + GitHub, Pull Requests, Dependabot | Feature-Branches (`TN/test`) → Pull Request → Review | vorhanden |
+| 1 | **Code** | Git + GitHub, Pull Requests, Dependabot | Feature-Branch (`TN/ci_cd`) → Pull Request nach `dev` → Review → später `dev` nach `master` | vorhanden |
 | 2 | **Build** | `go build` in `test.yml`, Docker-Multi-Stage-Build | Cross-Build für 4 Plattformen + Docker-Image als Artefakt | **umgesetzt** |
 | 3 | **Test & Quality** | Unit-Tests mit `-race` | + Linter/statische Analyse (`gofmt`, `go vet`) + Coverage-Gate ≥ 70 % + Smoke-Test des Containers | **umgesetzt** |
 | 4 | **Deliver & Release** | Image → Docker Hub/GHCR (`latest`), Releases per Git-Tag | Image → GHCR (`:sha`, `:latest`) nur von `master`; Freigabe über GitHub-Environment `production` | **umgesetzt** |
@@ -92,7 +92,7 @@ flowchart LR
 3. **Kein Smoke-Test des Docker-Images:** Das Image wird gebaut und sofort veröffentlicht, ohne es einmal zu starten.
 4. **Kein Deployment (CD) im engeren Sinn:** Die Pipeline endet in der Registry („Continuous Delivery“); ausgerollt wird manuell beim Betreiber.
 5. **Bug in `benchmark.yml`:** `repository`/`ref` standen unter `setup-go` statt unter `checkout` → das Benchmarken eines Forks (laut Beschreibung der Inputs) funktionierte nicht.
-6. **Feature-Branches ohne CI:** `test.yml` läuft bei Push nur auf `master`; Pushes auf eigene Branches (z. B. `TN/test`) werden erst im PR getestet.
+6. **Feature-Branches ohne CI:** `test.yml` läuft bei Push nur auf `master`; Pushes auf eigene Branches (z. B. `TN/ci_cd`) werden erst im PR getestet.
 7. **Instabiler Test:** `watchdog`-Tests schlugen lokal einmal fehl und liefen bei Wiederholung grün (netzwerkabhängig, „flaky“).
 8. **Plattformabhängiger Test:** `TestLoadConfiguration` legt Symlinks an und scheitert unter Windows ohne Admin-/Entwicklermodus.
 
@@ -145,7 +145,7 @@ flowchart LR
 - **Release-Automatisierung** (Changelog aus Conventional Commits, z. B. release-please) → Teil E.
 
 ## 4. Demo
-**Ergebnis erster Lauf** ([Run #1](https://github.com/tumarisnur/HS_Mainz-Gatus/actions/runs/50637370426), Branch `TN/test`): alle Stufen grün in ca. 7,5 min – Lint 1:26 min, Tests 2:40 min (Coverage **75,0 %** ≥ 70 %), 4 Builds parallel ~1 min, Docker-Image 27,4 MB, Smoke-Test `{"status":"UP"}`; Stufe 5 korrekt *skipped* (kein `master`).
+**Ergebnis erster Lauf** ([Run #1](https://github.com/tumarisnur/HS_Mainz-Gatus/actions/runs/50637370426), damals Branch `TN/test`, inzwischen umbenannt in `TN/ci_cd`): alle Stufen grün in 7:42 min – Lint 1:26 min, Tests 2:36 min (Coverage **75,0 %** ≥ 70 %), 4 Builds parallel ~1 min, Docker-Image 27,4 MB, Smoke-Test `{"status":"UP"}`; Stufe 5 korrekt *skipped* (kein `master`).
 
 1. Push auf einen Branch → GitHub → **Actions** → Workflow **ci** öffnen.
 2. Graph zeigen: Stufen 1–4 grün, Stufe 5 „skipped“ (kein `master`).

@@ -72,7 +72,7 @@ flowchart LR
 
 | Dienst | Image | Adresse (lokal) | Zweck | Datei |
 |---|---|---|---|---|
-| Gatus | `twinproduction/gatus:stable` | http://localhost:8099 | Health-Checks, Metriken, Alerting Ebene 1 | `iac/gatus.yaml` (B) + `iac/monitoring/gatus-monitoring.yaml` (C) |
+| Gatus | `GATUS_IMAGE` je Umgebung: Pipeline-Image `ghcr.io/tumarisnur/hs_mainz-gatus` (Staging/Prod) oder `twinproduction/gatus:v5.38.0` | http://localhost:8099 | Health-Checks, Metriken, Alerting Ebene 1 | `iac/gatus.yaml` (B) + `iac/monitoring/gatus-monitoring.yaml` (C) |
 | Prometheus | `prom/prometheus:v3.5.0` | http://localhost:9090 | Metriken speichern, Alert-Regeln auswerten | `iac/monitoring/prometheus.yml`, `alert-rules.yml` |
 | Alertmanager | `prom/alertmanager:v0.35.1` | http://localhost:9093 | Alerts bündeln, routen, unterdrücken | `iac/monitoring/alertmanager.yml` |
 | ntfy | `binwiederhier/ntfy:v2.38.4` | http://localhost:8095 | Benachrichtigungen (Web-App, Handy-App) | – |
@@ -127,7 +127,10 @@ flowchart LR
 ## 5. Tests und Nachweise
 
 ### Unit-Tests der Alert-Regeln (`iac/monitoring/alert-rules.test.yml`)
-Mit `promtool test rules` werden Zeitreihen simuliert und geprüft, ob genau die erwarteten Alerts feuern – **7 Szenarien**, u. a.: Gatus fällt aus → `GatusDown` nach 1 min; kurzer Fehlschlag beim Start → **kein** Alarm; Zertifikat in 7 Tagen → Warnung, in 30 Tagen → keine; Flapping → Warnung; einzelner Ausfall mit Erholung → **kein** Flapping (Regressionstest). Läuft automatisch in der CI-Pipeline (Teil A, Job „Monitoring config & alert tests“) zusammen mit `promtool check config`, `amtool check-config`, `alloy validate` und `docker compose config`.
+Mit `promtool test rules` werden Zeitreihen simuliert und geprüft, ob genau die erwarteten Alerts feuern – **7 Szenarien**, u. a.: Gatus fällt aus → `GatusDown` nach 1 min; kurzer Fehlschlag beim Start → **kein** Alarm; Zertifikat in 7 Tagen → Warnung, in 30 Tagen → keine; Flapping → Warnung; einzelner Ausfall mit Erholung → **kein** Flapping (Regressionstest). Läuft automatisch in der CI-Pipeline (Teil A, Job „IaC & monitoring config“) zusammen mit `promtool check config`, `amtool check-config`, `alloy validate` und `docker compose config`.
+
+### Abnahmetest in jeder Pipeline (Stufe 5 „Staging“)
+Der komplette Monitoring-Stack wird bei **jedem Push** mit dem neu gebauten Gatus-Image gestartet und von außen geprüft ([`iac/tests/acceptance_test.py`](../../iac/tests/acceptance_test.py)): alle 5 Prometheus-Ziele `up`, 6 Alert-Regeln fehlerfrei, Alertmanager und ntfy bereit, Grafana-Datenquellen (Prometheus, Loki, Alertmanager) und Dashboards eingerichtet, Gatus-Logs in Loki abrufbar – und ein **echter Alarm-Durchlauf**: Loki wird gestoppt, Gatus muss über ntfy alarmieren; nach dem Neustart muss die Entwarnung kommen. Damit ist der Ausfalltest aus diesem Abschnitt automatisiert und läuft als Regressionstest bei jeder Änderung.
 
 ### Ausfalltest 1 (Loki gestoppt, 20.12.2026)
 

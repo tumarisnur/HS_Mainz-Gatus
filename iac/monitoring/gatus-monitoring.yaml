@@ -1,0 +1,64 @@
+# Teil C: Alerting der Anwendungsebene (Gatus -> ntfy) und zusätzliche Health-Checks.
+# Wird über GATUS_CONFIG_PATH=/config mit gatus.yaml aus Teil B zusammengeführt:
+# "endpoints" werden angehängt, "alerting" kommt neu hinzu.
+
+alerting:
+  ntfy:
+    url: "http://ntfy"
+    topic: "gatus-alerts"
+    priority: 4
+    default-alert:
+      # erst nach 3 Fehlschlägen in Folge alarmieren (vermeidet Fehlalarme beim Start),
+      # nach 2 Erfolgen in Folge Entwarnung senden
+      failure-threshold: 3
+      success-threshold: 2
+      send-on-resolved: true
+      description: "Health-Check fehlgeschlagen"
+
+endpoints:
+  - name: postgres
+    group: infrastructure
+    url: "tcp://postgres:5432"
+    interval: 30s
+    conditions:
+      - "[CONNECTED] == true"
+    alerts:
+      - type: ntfy
+
+  - name: alertmanager
+    group: monitoring
+    url: "http://alertmanager:9093/-/healthy"
+    interval: 30s
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: ntfy
+
+  - name: loki
+    group: monitoring
+    url: "http://loki:3100/ready"
+    interval: 30s
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: ntfy
+
+  - name: ntfy
+    group: monitoring
+    url: "http://ntfy/v1/health"
+    interval: 30s
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].healthy == true"
+
+  - name: example-website
+    group: external
+    url: "https://example.org"
+    interval: 60s
+    conditions:
+      - "[STATUS] == 200"
+      - "[RESPONSE_TIME] < 1000"
+      - "[CERTIFICATE_EXPIRATION] > 336h"
+    alerts:
+      - type: ntfy
+        description: "Externe Webseite nicht erreichbar, zu langsam oder Zertifikat läuft bald ab"

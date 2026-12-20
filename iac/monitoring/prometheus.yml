@@ -1,0 +1,42 @@
+# Teil C: ersetzt iac/prometheus.yml aus Teil B (siehe compose.override.yaml).
+# Der Scrape-Job "gatus" ist unverändert übernommen.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alert-rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - alertmanager:9093
+
+scrape_configs:
+  - job_name: gatus
+    scrape_interval: 10s
+    static_configs:
+      - targets:
+          - gatus:8080
+
+  # Meta-Monitoring: die Monitoring-Werkzeuge selbst überwachen
+  - job_name: prometheus
+    static_configs:
+      - targets:
+          - localhost:9090
+
+  - job_name: alertmanager
+    static_configs:
+      - targets:
+          - alertmanager:9093
+
+  - job_name: loki
+    static_configs:
+      - targets:
+          - loki:3100
+
+  - job_name: alloy
+    static_configs:
+      - targets:
+          - alloy:12345

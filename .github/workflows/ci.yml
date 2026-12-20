@@ -1,5 +1,5 @@
 # CI/CD pipeline (HS Mainz SE group work, part A).
-# Stages: lint -> test (coverage gate) -> build (cross-compile) + docker (image + smoke test) -> deliver (GHCR, master only)
+# Stages: lint + monitoring config -> test (coverage gate) -> build (cross-compile) + docker (image + smoke test) -> deliver (GHCR, master only)
 name: ci
 on:
   push:
@@ -48,6 +48,28 @@ jobs:
         run: go vet ./...
       - name: Check go.mod/go.sum are tidy
         run: go mod tidy -diff
+
+  monitoring-config:
+    # Teil C: Monitoring as Code – Konfigurationen und Alert-Regeln werden wie Code geprüft und getestet
+    name: 1 Monitoring config & alert tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prometheus config and alert rules (promtool check)
+        run: docker run --rm -v "$PWD/iac/monitoring:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.5.0 check config /etc/prometheus/prometheus.yml
+      - name: Alert rule unit tests (promtool test rules)
+        run: docker run --rm -v "$PWD/iac/monitoring:/rules:ro" -w /rules --entrypoint promtool prom/prometheus:v3.5.0 test rules alert-rules.test.yml
+      - name: Alertmanager config (amtool)
+        run: docker run --rm -v "$PWD/iac/monitoring:/etc/alertmanager:ro" --entrypoint amtool prom/alertmanager:v0.35.1 check-config /etc/alertmanager/alertmanager.yml
+      - name: Log collector config (alloy validate)
+        run: docker run --rm -v "$PWD/iac/monitoring:/m:ro" grafana/alloy:v1.23.0 validate /m/config.alloy
+      - name: Docker Compose stack (Teil B + C)
+        working-directory: iac
+        env:
+          POSTGRES_PASSWORD: ci-dummy
+          GRAFANA_PASSWORD: ci-dummy
+        run: docker compose config --quiet
 
   test:
     name: 2 Test & Coverage
@@ -150,7 +172,7 @@ jobs:
 
   deliver:
     name: 5 Deliver to GHCR
-    needs: [build, docker]
+    needs: [build, docker, monitoring-config]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 60

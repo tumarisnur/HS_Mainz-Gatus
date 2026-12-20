@@ -22,7 +22,7 @@
 | 4 | **Deliver & Release** | Image → Docker Hub/GHCR (`latest`), Releases per Git-Tag | Image → GHCR (`:sha`, `:latest`) nur von `master`; Freigabe über GitHub-Environment `production` | **umgesetzt** |
 | 5 | **Deploy** | keins (Betreiber zieht Image selbst) | automatisch nach **Staging**, manuell nach **Prod** (Docker Compose/Terraform aus Teil B) | Konzept |
 | 6 | **Operate** | Betrieb als Container, Konfiguration per YAML | Betrieb über IaC (Teil B) | Konzept |
-| 7 | **Monitor** | Gatus liefert `/health` + Prometheus-`/metrics` | Prometheus + Grafana + Alerting (Teil C) | Konzept |
+| 7 | **Monitor** | Gatus liefert `/health` + Prometheus-`/metrics` | Prometheus + Grafana + Alertmanager + Loki ([Teil C](C-monitoring.md)) | **umgesetzt** (Teil C) |
 | 8 | **Plan** | GitHub Issues, Labeler | Issues/Feedback aus Monitoring → nächster Sprint | vorhanden |
 
 ### Umgebungen (C06) – angewandt auf Gatus
@@ -120,6 +120,7 @@ flowchart LR
 | Stufe | Job | Zweck | Bricht ab wenn … |
 |---|---|---|---|
 | 1 | **Lint** | Code-Qualität früh prüfen (schnellster Job zuerst = „fail fast“) | Datei nicht `gofmt`-formatiert, `go vet` meldet Fehler, `go.mod` nicht aufgeräumt |
+| 1 | **Monitoring config & alert tests** (seit Teil C, parallel zu Lint) | Monitoring as Code: Prometheus-/Alertmanager-/Alloy-/Compose-Konfiguration prüfen, Alert-Regeln per `promtool test rules` testen | Konfiguration ungültig oder ein Alert-Test schlägt fehl |
 | 2 | **Test & Coverage** | Unit-Tests mit Race-Detector, Coverage-Report als Artefakt | ein Test rot **oder** Coverage < 70 % |
 | 3 | **Build** (Matrix) | Binaries für 4 Plattformen als Download-Artefakte | Kompilierung schlägt fehl |
 | 4 | **Docker & Smoke-Test** | Image bauen, Container starten, `/health` und API abfragen | Container wird nicht „UP“ |

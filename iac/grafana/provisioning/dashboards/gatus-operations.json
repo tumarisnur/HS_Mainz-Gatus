@@ -1,0 +1,175 @@
+{
+  "title": "Gatus - Betrieb (Alerts & Logs)",
+  "uid": "gatus-operations",
+  "description": "Teil C: aktive Alerts, Endpoint-Zustand und zentrale Logs (Loki) des Gatus-Stacks",
+  "editable": true,
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "tags": ["gatus", "monitoring", "logging"],
+  "templating": {
+    "list": [
+      {
+        "name": "prometheus",
+        "label": "Prometheus",
+        "type": "datasource",
+        "query": "prometheus",
+        "current": {},
+        "hide": 2
+      },
+      {
+        "name": "loki",
+        "label": "Loki",
+        "type": "datasource",
+        "query": "loki",
+        "current": {},
+        "hide": 2
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Endpoints gesund",
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "${prometheus}" },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "${prometheus}" }, "expr": "sum(gatus_results_endpoint_success)" }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "fixed", "fixedColor": "green" },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": { "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Endpoints gestört",
+      "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "${prometheus}" },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "${prometheus}" }, "expr": "count(gatus_results_endpoint_success == 0) or vector(0)" }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Aktive Alerts (firing)",
+      "gridPos": { "h": 5, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "${prometheus}" },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "${prometheus}" }, "expr": "count(ALERTS{alertstate=\"firing\"}) or vector(0)" }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 1 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Monitoring-Komponenten erreichbar",
+      "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "${prometheus}" },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "${prometheus}" }, "expr": "sum(up)", "legendFormat": "up" },
+        { "refId": "B", "datasource": { "type": "prometheus", "uid": "${prometheus}" }, "expr": "count(up)", "legendFormat": "gesamt" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "none", "color": { "mode": "fixed", "fixedColor": "blue" } }, "overrides": [] },
+      "options": { "colorMode": "value", "graphMode": "none", "textMode": "value_and_name", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Aktive Alerts",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "${prometheus}" },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "${prometheus}" }, "expr": "ALERTS{alertstate=~\"firing|pending\"}", "format": "table", "instant": true }
+      ],
+      "transformations": [
+        { "id": "organize", "options": { "excludeByName": { "Time": true, "Value": true, "__name__": true, "instance": true, "job": true, "type": true }, "renameByName": { "alertname": "Alert", "alertstate": "Status", "severity": "Schweregrad", "name": "Endpoint", "group": "Gruppe", "key": "Key" } } }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "options": { "showHeader": true }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Antwortzeit je Endpoint",
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "${prometheus}" },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "${prometheus}" }, "expr": "gatus_results_duration_seconds", "legendFormat": "{{group}}/{{name}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s", "custom": { "drawStyle": "line", "lineWidth": 1, "fillOpacity": 10 } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Log-Volumen je Dienst (Loki)",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 12 },
+      "datasource": { "type": "loki", "uid": "${loki}" },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "loki", "uid": "${loki}" }, "expr": "sum by (service) (count_over_time({project=\"gatus-iac\"}[1m]))", "legendFormat": "{{service}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "drawStyle": "bars", "fillOpacity": 60, "stacking": { "mode": "normal" } } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Fehlgeschlagene Checks je Endpoint (aus Logs)",
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 12 },
+      "datasource": { "type": "loki", "uid": "${loki}" },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "loki", "uid": "${loki}" }, "expr": "sum by (endpoint) (count_over_time({service=\"gatus\", component=\"watchdog.executeEndpoint\"} |= \"success=false\" | regexp \"endpoint=(?P<endpoint>[^;]+);\" [5m]))", "legendFormat": "{{endpoint}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "drawStyle": "bars", "fillOpacity": 60 } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 9,
+      "type": "logs",
+      "title": "Fehler und Warnungen aller Dienste",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 19 },
+      "datasource": { "type": "loki", "uid": "${loki}" },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "loki", "uid": "${loki}" }, "expr": "{project=\"gatus-iac\"} |~ \"(?i)(error|warn|fail|success=false)\"" }
+      ],
+      "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending", "enableLogDetails": true }
+    },
+    {
+      "id": 10,
+      "type": "logs",
+      "title": "Gatus-Log",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 28 },
+      "datasource": { "type": "loki", "uid": "${loki}" },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "loki", "uid": "${loki}" }, "expr": "{service=\"gatus\"}" }
+      ],
+      "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending", "enableLogDetails": true }
+    }
+  ]
+}

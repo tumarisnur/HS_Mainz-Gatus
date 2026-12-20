@@ -1,0 +1,70 @@
+# Teil C: Alert-Regeln (schwellenwertbasiert, siehe Vorlesung C08 "Alerting").
+# Getestet mit: promtool test rules alert-rules.test.yml
+groups:
+  - name: meta-monitoring
+    rules:
+      - alert: GatusDown
+        expr: up{job="gatus"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Gatus ist nicht erreichbar"
+          description: "Prometheus kann Gatus seit über 1 Minute nicht abfragen. Damit werden keine Endpoints mehr überwacht."
+          runbook: "docs/devops/C-monitoring.md#runbook-gatusdown"
+
+      - alert: MonitoringComponentDown
+        expr: up{job!="gatus"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Monitoring-Komponente {{ $labels.job }} ist nicht erreichbar"
+          description: "Prometheus kann {{ $labels.instance }} seit über 2 Minuten nicht abfragen."
+          runbook: "docs/devops/C-monitoring.md#runbook-monitoringcomponentdown"
+
+  - name: gatus-endpoints
+    rules:
+      - alert: EndpointDown
+        expr: gatus_results_endpoint_success == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Endpoint {{ $labels.name }} ({{ $labels.group }}) ist ausgefallen"
+          description: "Der Health-Check von {{ $labels.key }} schlägt seit über 2 Minuten fehl."
+          runbook: "docs/devops/C-monitoring.md#runbook-endpointdown"
+
+      - alert: EndpointSlow
+        expr: gatus_results_duration_seconds > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Endpoint {{ $labels.name }} antwortet langsam"
+          description: "Die Antwortzeit von {{ $labels.key }} liegt seit 5 Minuten über 1 Sekunde (aktuell {{ $value | humanizeDuration }})."
+          runbook: "docs/devops/C-monitoring.md#runbook-endpointslow"
+
+      - alert: EndpointFlapping
+        # Zustandswechsel zählen statt Fehlerquote: ein einzelner Ausfall mit Erholung (= 2 Wechsel)
+        # löst keinen Zusatz-Alarm aus, ständiges Hin-und-her (>= 4 Wechsel in 15 min) schon
+        expr: changes(gatus_results_endpoint_success[15m]) >= 4
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Endpoint {{ $labels.name }} ist instabil (Flapping)"
+          description: "Der Zustand von {{ $labels.key }} hat in 15 Minuten {{ $value }}-mal zwischen gesund und gestört gewechselt."
+          runbook: "docs/devops/C-monitoring.md#runbook-endpointflapping"
+
+      - alert: CertificateExpiresSoon
+        expr: |
+          gatus_results_certificate_expiration_seconds < 14 * 24 * 3600
+            and gatus_results_certificate_expiration_seconds > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "TLS-Zertifikat von {{ $labels.name }} läuft bald ab"
+          description: "Das Zertifikat von {{ $labels.key }} läuft in {{ $value | humanizeDuration }} ab."
+          runbook: "docs/devops/C-monitoring.md#runbook-certificateexpiressoon"

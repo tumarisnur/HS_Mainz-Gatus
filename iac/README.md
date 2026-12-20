@@ -9,7 +9,7 @@ Grafana-Dashboard und die Datenquelle stammen aus letzterem Beispiel.
 ## Voraussetzungen
 
 - Docker Desktop mit Docker Compose; Docker muss gestartet sein.
-- Freie lokale Ports 8099, 9090 und 3000.
+- Freie lokale Ports 8099, 9090 und 3000 (mit Teil C zusätzlich 9093 und 8095).
 - Internetzugriff zum Herunterladen der Images.
 
 ## Start
@@ -44,6 +44,13 @@ Wenn ein Port belegt ist, den linken Port in `compose.yaml` ändern, z. B.
 | Gatus-Metriken | http://localhost:8099/metrics | Prometheus-Metriken als Text |
 | Prometheus | http://localhost:9090/targets | Target `gatus` ist `UP` |
 | Grafana | http://localhost:3000 | Anmeldung mit `admin` und `GRAFANA_PASSWORD` |
+| Alertmanager (Teil C) | http://localhost:9093 | Gebündelte und unterdrückte Alerts |
+| ntfy (Teil C) | http://localhost:8095 | Benachrichtigungen der Topics `gatus-alerts`, `ops-critical`, `ops-warning` |
+
+`docker compose` liest zusätzlich automatisch `compose.override.yaml` ein. Diese
+Datei ergänzt den Stack um Alerting (Alertmanager, ntfy) und zentrales Logging
+(Loki, Alloy), siehe [Teil C – Monitoring & Logging](../docs/devops/C-monitoring.md).
+Nur den Stack aus Teil B starten: `docker compose -f compose.yaml up -d`.
 
 Die Grafana-Datenquelle und das Gatus-Dashboard werden automatisch eingerichtet.
 Gatus überwacht beispielhaft Prometheus und Grafana über das interne Netzwerk.

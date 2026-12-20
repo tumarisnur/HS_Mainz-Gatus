@@ -1,0 +1,94 @@
+# Teil C (Monitoring & Logging) – ergänzt compose.yaml aus Teil B (IaC).
+# Docker Compose liest diese Datei automatisch mit ein ("compose.override.yaml"),
+# d. h. "docker compose up -d" im Ordner iac/ startet Teil B und Teil C zusammen.
+# Nur Teil B starten: docker compose -f compose.yaml up -d
+
+x-logging: &default-logging
+  # Log-Rotation pro Container, damit lokale Logs nicht unbegrenzt wachsen
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    logging: *default-logging
+
+  gatus:
+    environment:
+      # Verzeichnis statt Datei: Gatus führt config.yaml (Teil B) und monitoring.yaml (Teil C) zusammen
+      GATUS_CONFIG_PATH: /config
+      GATUS_LOG_LEVEL: ${GATUS_LOG_LEVEL:-INFO}
+    volumes:
+      - ./monitoring/gatus-monitoring.yaml:/config/monitoring.yaml:ro
+    logging: *default-logging
+
+  prometheus:
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      # Links in Alert-Benachrichtigungen sollen auf die lokal erreichbare Adresse zeigen
+      - --web.external-url=http://localhost:9090
+    volumes:
+      # ersetzt prometheus.yml aus Teil B (gleiches Ziel im Container) um Alert-Regeln und weitere Scrape-Jobs
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+    logging: *default-logging
+
+  grafana:
+    logging: *default-logging
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.external-url=http://localhost:9093
+    ports:
+      - "127.0.0.1:9093:9093"
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    logging: *default-logging
+
+  ntfy:
+    image: binwiederhier/ntfy:v2.38.4
+    command: serve
+    environment:
+      NTFY_BASE_URL: http://localhost:8095
+      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db
+      NTFY_CACHE_DURATION: 24h
+    ports:
+      - "127.0.0.1:8095:80"
+    volumes:
+      - ntfy_cache:/var/cache/ntfy
+    logging: *default-logging
+
+  loki:
+    image: grafana/loki:3.7.11
+    command: -config.file=/etc/loki/local-config.yaml
+    # kein Port nach außen nötig: Grafana und Alloy greifen intern über das Compose-Netzwerk zu
+    volumes:
+      - loki_data:/loki
+    logging: *default-logging
+
+  alloy:
+    image: grafana/alloy:v1.23.0
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    depends_on:
+      - loki
+    volumes:
+      - ./monitoring/config.alloy:/etc/alloy/config.alloy:ro
+      # Lesezugriff auf die Docker-API, um die Container-Logs einzusammeln
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    logging: *default-logging
+
+volumes:
+  alertmanager_data:
+  ntfy_cache:
+  loki_data:

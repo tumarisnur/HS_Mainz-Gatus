@@ -2,7 +2,7 @@ name: gatus-iac
 
 services:
   postgres:
-    image: postgres:17
+    image: postgres:17.12
     environment:
       POSTGRES_DB: gatus
       POSTGRES_USER: gatus
@@ -16,7 +16,9 @@ services:
       retries: 10
 
   gatus:
-    image: twinproduction/gatus:stable
+    # Welches Gatus-Image läuft, legt die Umgebung fest (environments/*.env, siehe docs/devops/B-iac.md):
+    # Staging/Prod nutzen das Image aus unserer CI/CD-Pipeline (Teil A), ohne Angabe ein festes Upstream-Release.
+    image: ${GATUS_IMAGE:-twinproduction/gatus:v5.38.0}
     depends_on:
       postgres:
         condition: service_healthy

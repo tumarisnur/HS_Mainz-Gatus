@@ -1,0 +1,114 @@
+# Teil C: Unit-Tests für die Alert-Regeln mit simulierten Zeitreihen.
+# Ausführen (im Ordner iac/monitoring):
+#   docker run --rm -v "${PWD}:/rules:ro" -w /rules --entrypoint promtool prom/prometheus:v3.5.0 test rules alert-rules.test.yml
+rule_files:
+  - alert-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Gatus fällt bei Minute 1 aus -> nach "for: 1m" (Minute 2) wird GatusDown ausgelöst
+  - interval: 1m
+    input_series:
+      - series: 'up{job="gatus", instance="gatus:8080"}'
+        values: "1 0 0 0"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: GatusDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: GatusDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: gatus
+              instance: gatus:8080
+            exp_annotations:
+              summary: "Gatus ist nicht erreichbar"
+              description: "Prometheus kann Gatus seit über 1 Minute nicht abfragen. Damit werden keine Endpoints mehr überwacht."
+              runbook: "docs/devops/C-monitoring.md#runbook-gatusdown"
+
+  # Ein Endpoint schlägt ab Minute 2 fehl -> kein Alarm bei kurzem Ausfall, Alarm erst nach 2 Minuten
+  - interval: 1m
+    input_series:
+      - series: 'gatus_results_endpoint_success{key="core_api", name="api", group="core", type="HTTP"}'
+        values: "1 1 0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: EndpointDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: EndpointDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              key: core_api
+              name: api
+              group: core
+              type: HTTP
+            exp_annotations:
+              summary: "Endpoint api (core) ist ausgefallen"
+              description: "Der Health-Check von core_api schlägt seit über 2 Minuten fehl."
+              runbook: "docs/devops/C-monitoring.md#runbook-endpointdown"
+
+  # Ein einzelner Fehlschlag (z. B. beim Start) darf keinen Alarm auslösen ("Alert Fatigue" vermeiden)
+  - interval: 1m
+    input_series:
+      - series: 'gatus_results_endpoint_success{key="infrastructure_grafana", name="grafana", group="infrastructure", type="HTTP"}'
+        values: "0 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: EndpointDown
+        exp_alerts: []
+
+  # Flapping: Endpoint wechselt ständig zwischen gesund (1) und gestört (0) -> Warnung
+  - interval: 1m
+    input_series:
+      - series: 'gatus_results_endpoint_success{key="core_api", name="api", group="core", type="HTTP"}'
+        values: "1 0 1 0 1 0 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: EndpointFlapping
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              key: core_api
+              name: api
+              group: core
+              type: HTTP
+            exp_annotations:
+              summary: "Endpoint api ist instabil (Flapping)"
+              description: "Der Zustand von core_api hat in 15 Minuten 6-mal zwischen gesund und gestört gewechselt."
+              runbook: "docs/devops/C-monitoring.md#runbook-endpointflapping"
+
+  # Regressionstest aus dem Ausfalltest: ein einzelner Ausfall mit Erholung ist KEIN Flapping
+  - interval: 1m
+    input_series:
+      - series: 'gatus_results_endpoint_success{key="monitoring_loki", name="loki", group="monitoring", type="HTTP"}'
+        values: "1 1 0 0 0 0 1 1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: EndpointFlapping
+        exp_alerts: []
+
+  # Zertifikat läuft in 7 Tagen ab -> Warnung; 30 Tage -> keine Warnung
+  - interval: 1m
+    input_series:
+      - series: 'gatus_results_certificate_expiration_seconds{key="external_example-website", name="example-website", group="external", type="HTTP"}'
+        values: "604800x15"
+      - series: 'gatus_results_certificate_expiration_seconds{key="external_other", name="other", group="external", type="HTTP"}'
+        values: "2592000x15"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: CertificateExpiresSoon
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              key: external_example-website
+              name: example-website
+              group: external
+              type: HTTP
+            exp_annotations:
+              summary: "TLS-Zertifikat von example-website läuft bald ab"
+              description: "Das Zertifikat von external_example-website läuft in 7d 0h 0m 0s ab."
+              runbook: "docs/devops/C-monitoring.md#runbook-certificateexpiressoon"

@@ -1,0 +1,64 @@
+// Teil C: zentrales Logging – Grafana Alloy sammelt die Logs aller Container
+// dieses Compose-Projekts über die Docker-API und schreibt sie nach Loki.
+
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project=gatus-iac"]
+  }
+}
+
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "project"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+}
+
+loki.source.docker "containers" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.relabel.containers.output
+  relabel_rules = discovery.relabel.containers.rules
+  forward_to    = [loki.process.gatus.receiver]
+}
+
+// Gatus-Logs haben das Format "2026/12/20 15:32:16 [watchdog.executeEndpoint] ...":
+// die Komponente in eckigen Klammern wird als Label "component" durchsuchbar gemacht.
+loki.process "gatus" {
+  stage.match {
+    selector = "{service=\"gatus\"}"
+
+    stage.regex {
+      expression = "^\\d{4}/\\d{2}/\\d{2} \\d{2}:\\d{2}:\\d{2} \\[(?P<component>[^\\]]+)\\]"
+    }
+
+    stage.labels {
+      values = {
+        component = "",
+      }
+    }
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

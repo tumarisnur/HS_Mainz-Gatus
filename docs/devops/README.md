@@ -28,7 +28,7 @@ flowchart LR
 | **Monitoring & Logging:** Performance und Gesundheit kontinuierlich überwachen | ✅ umgesetzt | Prometheus + Alert-Regeln, Alertmanager, ntfy, Loki + Alloy, Grafana, Runbooks | [Teil C](C-monitoring.md) |
 | **Sicherheit / DevSecOps:** Sicherheitsprüfungen in den CI/CD-Prozess integrieren, Lücken früh erkennen und beheben | ✅ umgesetzt | Security-Stufe in der Pipeline (govulncheck, gitleaks, Trivy), CodeQL, Image-Scan + SBOM, Härtung von Image und Container, Dependabot, `SECURITY.md`; **33 erreichbare Lücken gefunden und behoben** | [Teil D](D-devsecops.md) |
 | **Release-/Versionskontrolle:** Best Practices für das Versionsmanagement, Git-Branching-Modell, Verwaltung von Releases | ✅ umgesetzt | Branch-Modell Feature → `dev` (Staging) → `master` (Produktion), Conventional Commits + automatische PR-Prüfung, SemVer mit eigener Versionslinie `hsm-vX.Y.Z`, `CHANGELOG.md`, Release-Workflow (Tag → Pipeline → Image + GitHub-Release), Hotfix/Rollback/Upstream-Updates, Produktionsversion fest in `prod.env` | [Teil E](E-release.md) |
-| **Dokumentation und Präsentation:** Lösung, Erfahrungen, Herausforderungen | ⏳ Doku fertig für A–E, Folien offen | je Teil ein Abschnitt „Herausforderungen und Erfahrungen“ | – |
+| **Dokumentation und Präsentation:** Lösung, Erfahrungen, Herausforderungen | ✅ Doku A–E fertig, Folien-Entwurf fertig | je Teil ein Abschnitt „Herausforderungen und Erfahrungen“; 22 Folien mit Sprechernotizen | [Präsentation](../presentation/README.md) |
 
 ## Bezug zu den Vorlesungen
 

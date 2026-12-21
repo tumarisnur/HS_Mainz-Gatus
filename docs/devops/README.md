@@ -13,7 +13,8 @@ flowchart LR
     SEC --> ST
     CI --> ST[Teil A+B+C: Staging<br/>Stack per IaC mit neuem Image<br/>+ Abnahme- und Alarmtest]
     ST --> REG[(Teil A: Delivery<br/>GHCR :dev / :latest)]
-    REG --> TF[Teil B: IaC<br/>Terraform → Server<br/>Docker Compose → Dienste]
+    REG --> REL[Teil E: Release<br/>Tag hsm-vX.Y.Z → Changelog<br/>GitHub-Release · Image :X.Y.Z]
+    REL --> TF[Teil B: IaC<br/>Terraform → Server<br/>Docker Compose → Dienste]
     TF --> MON[Teil C: Monitoring & Logging<br/>Prometheus · Alertmanager · ntfy<br/>Loki · Grafana]
     MON -->|Alarme, Runbooks, Feedback| C
 ```
@@ -26,8 +27,8 @@ flowchart LR
 | **IaC:** Infrastruktur automatisch provisionieren und verwalten | ✅ umgesetzt (Server-Teil ohne echtes AWS-Apply) | `iac/`: Docker Compose (Dienste), Terraform (Server), Umgebungen Dev/Staging/Prod, Terraform-Tests | [Teil B](B-iac.md) |
 | **Monitoring & Logging:** Performance und Gesundheit kontinuierlich überwachen | ✅ umgesetzt | Prometheus + Alert-Regeln, Alertmanager, ntfy, Loki + Alloy, Grafana, Runbooks | [Teil C](C-monitoring.md) |
 | **Sicherheit / DevSecOps:** Sicherheitsprüfungen in den CI/CD-Prozess integrieren, Lücken früh erkennen und beheben | ✅ umgesetzt | Security-Stufe in der Pipeline (govulncheck, gitleaks, Trivy), CodeQL, Image-Scan + SBOM, Härtung von Image und Container, Dependabot, `SECURITY.md`; **33 erreichbare Lücken gefunden und behoben** | [Teil D](D-devsecops.md) |
-| **Release-/Versionskontrolle** | ⏳ offen | erste Bausteine: Branch-Modell Feature → `dev` → `master`, Image-Tags je Branch | Teil E |
-| **Dokumentation und Präsentation:** Lösung, Erfahrungen, Herausforderungen | ⏳ Doku fertig für A–C, Folien offen | je Teil ein Abschnitt „Herausforderungen und Erfahrungen“ | – |
+| **Release-/Versionskontrolle:** Best Practices für das Versionsmanagement, Git-Branching-Modell, Verwaltung von Releases | ✅ umgesetzt | Branch-Modell Feature → `dev` (Staging) → `master` (Produktion), Conventional Commits + automatische PR-Prüfung, SemVer mit eigener Versionslinie `hsm-vX.Y.Z`, `CHANGELOG.md`, Release-Workflow (Tag → Pipeline → Image + GitHub-Release), Hotfix/Rollback/Upstream-Updates, Produktionsversion fest in `prod.env` | [Teil E](E-release.md) |
+| **Dokumentation und Präsentation:** Lösung, Erfahrungen, Herausforderungen | ⏳ Doku fertig für A–E, Folien offen | je Teil ein Abschnitt „Herausforderungen und Erfahrungen“ | – |
 
 ## Bezug zu den Vorlesungen
 
@@ -38,6 +39,7 @@ flowchart LR
 | C07 IaC | Pets vs. Cattle, Drift, Idempotenz, deklarativ/imperativ, Notationen, Werkzeugwahl | [Teil B](B-iac.md), Abschnitte 0–4 |
 | C08 Monitoring & Logging | Monitoring-/Logging-Prozess, Alerting-Strategien, Incident Management, Observability | [Teil C](C-monitoring.md), Abschnitte 0–6 |
 | C09 Sicherheit & DevSecOps (Foliensatz lag nicht vor) | Shift Left, Sicherheitsprüfungen in der Pipeline, C06-Werkzeuge (Snyk, Aqua, SonarQube, Clair, Vault) | [Teil D](D-devsecops.md) |
+| C10 Release-Management & Versionskontrolle (Foliensatz lag nicht vor) | Branching-Modelle, Semantic Versioning, Changelog, Release-Prozess, Hotfix/Rollback | [Teil E](E-release.md) |
 
 ## Schnellstart
 

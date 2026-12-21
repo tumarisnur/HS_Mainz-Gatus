@@ -33,7 +33,7 @@
 | **BUILD** | GitHub-Actions-Runner (Stufe 1 + 3): kompiliert, führt nicht aus |
 | **TEST** | GitHub-Actions-Runner (Stufe 2 + 4): Unit-Tests nach jedem Push, Container-Smoke-Test |
 | **QA / STAGING** | **Stufe 5:** kurzlebige Umgebung mit dem kompletten Stack (Teil B + C) und dem neuen Image, automatischer Abnahmetest; dauerhaft: Staging-Server mit Image `:dev` (`iac/environments/staging.env`, Terraform) |
-| **PROD** | Server mit Image `:latest` (`iac/environments/prod.env`, Terraform); Ausrollen erst nach Freigabe im Environment `production` |
+| **PROD** | Server mit fester Release-Version (`:1.0.0`, `iac/environments/prod.env`, Terraform); Releases über Git-Tags und `release.yml` ([Teil E](E-release.md)), Ausrollen erst nach Freigabe |
 
 ### Abgleich mit „Häufige Fehler“ und „Best Practices“ (C06)
 
@@ -156,7 +156,7 @@ flowchart LR
 - **Automatisches Ausrollen auf den Staging-Server** direkt aus der Pipeline (GitHub OIDC → AWS, `terraform apply`) – derzeit startet Stufe 5 die Staging-Umgebung auf dem Runner, der Server wird per `terraform apply` ausgerollt (Teil B).
 - **Security-Scans** (CodeQL, `govulncheck`, gitleaks, Trivy) – umgesetzt in [Teil D](D-devsecops.md).
 - **Flaky Tests** isolieren (Netzwerkzugriffe mocken) und Windows-Runner in die Test-Matrix aufnehmen.
-- **Release-Automatisierung** (Changelog aus Conventional Commits, z. B. release-please) → Teil E.
+- **Release-Automatisierung** – umgesetzt in [Teil E](E-release.md) (Tag `hsm-vX.Y.Z` → dieselbe Pipeline als Gate → versioniertes Image + GitHub-Release); Changelog-Entwurf aus Conventional Commits als weiterer Schritt.
 
 ## 4. Demo
 **Ergebnis erster Lauf** ([Run #1](https://github.com/tumarisnur/HS_Mainz-Gatus/actions/runs/50637370426), damals Branch `TN/test`, inzwischen umbenannt in `TN/ci_cd`): alle Stufen grün in 7:42 min – Lint 1:26 min, Tests 2:36 min (Coverage **75,0 %** ≥ 70 %), 4 Builds parallel ~1 min, Docker-Image 27,4 MB, Smoke-Test `{"status":"UP"}`; Deliver korrekt *skipped* (kein `master`).

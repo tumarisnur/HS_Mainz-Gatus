@@ -16,6 +16,8 @@ on:
       - 'docs/**'
       - '.examples/**'
   workflow_dispatch:
+  # Teil E: der Release-Workflow (release.yml) ruft dieselbe Pipeline als Qualitäts-Gate auf
+  workflow_call:
 
 permissions:
   contents: read

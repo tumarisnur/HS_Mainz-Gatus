@@ -1,0 +1,39 @@
+# Teil E: Pull Requests folgen den Konventionen des Teams (Branch-Namen, Conventional Commits).
+# Der PR-Titel wird beim Squash-Merge zur Commit-Nachricht und landet so in Changelog und Release Notes.
+name: pr-conventions
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  conventions:
+    name: PR title & branch name
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: PR title follows Conventional Commits
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9/._-]+\))?!?: .+'
+          if [[ ! "$TITLE" =~ $pattern ]]; then
+            echo "::error::PR-Titel '$TITLE' entspricht nicht Conventional Commits, z. B. 'feat(release): Release-Workflow' oder 'fix(deps): Go 1.26.12'"
+            exit 1
+          fi
+          echo "OK: $TITLE"
+      - name: Branch name follows <INITIALEN>/<thema>
+        env:
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          # Feature-Branches: Initialen/Thema (z. B. TN/ci_cd); dev -> master für Releases; Dependabot und Hotfixes
+          if [[ "$BRANCH" =~ ^[A-Za-z]{2,3}/[a-z0-9._-]+$ || "$BRANCH" =~ ^dependabot/ || "$BRANCH" =~ ^hotfix/[a-z0-9._-]+$ ]]; then
+            echo "OK: $BRANCH -> $BASE"
+          elif [[ "$BRANCH" == "dev" && "$BASE" == "master" ]]; then
+            echo "OK: Release-PR dev -> master"
+          else
+            echo "::error::Branch '$BRANCH' entspricht nicht <INITIALEN>/<thema> (z. B. TN/monitoring), hotfix/<thema> oder dependabot/..."
+            exit 1
+          fi

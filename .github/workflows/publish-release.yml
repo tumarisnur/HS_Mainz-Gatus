@@ -5,6 +5,8 @@ on:
 jobs:
   publish-release:
     name: publish-release
+    # nur im Original-Repository (Docker Hub); der Fork veröffentlicht über release.yml nach GHCR
+    if: github.repository == 'TwiN/gatus'
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:

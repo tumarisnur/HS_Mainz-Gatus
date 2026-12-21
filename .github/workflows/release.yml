@@ -1,0 +1,198 @@
+# Teil E (Release-Management): aus einem Git-Tag wird ein geprüftes, nachvollziehbares Release.
+#   hsm-vMAJOR.MINOR.PATCH        finales Release   – nur von master, Image-Tags X.Y.Z, X.Y und stable
+#   hsm-vMAJOR.MINOR.PATCH-rc.N   Release Candidate – Abnahme vor dem Merge, Image-Tag X.Y.Z-rc.N, GitHub-Pre-Release
+# In Pull Requests, die CHANGELOG.md oder diesen Workflow ändern, läuft nur die Vorbereitung als Probelauf.
+name: release
+on:
+  push:
+    tags: ['hsm-v*']
+  pull_request:
+    paths:
+      - CHANGELOG.md
+      - .github/workflows/release.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Startpunkt des Forks (Upstream Gatus v5.38.0 + 21 Commits) – Grundlage der Commit-Liste beim ersten Release
+  FORK_BASE: e60c431f
+
+jobs:
+  prepare:
+    name: 1 Prepare release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Determine and validate version (SemVer)
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT" = "push" ]; then
+            tag="$REF_NAME"
+          else
+            # Probelauf im Pull Request: oberste Version aus CHANGELOG.md
+            tag="hsm-v$(sed -n 's/^## \[\([0-9]*\.[0-9]*\.[0-9]*\)\].*/\1/p' CHANGELOG.md | head -n1)"
+          fi
+          semver='^hsm-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$'
+          if ! [[ "$tag" =~ $semver ]]; then
+            echo "::error::Tag '$tag' entspricht nicht dem Schema hsm-vMAJOR.MINOR.PATCH[-rc.N]"
+            exit 1
+          fi
+          version="${tag#hsm-v}"
+          base="${version%%-*}"
+          prerelease=false
+          [ "$version" != "$base" ] && prerelease=true
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "base=$base"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+          echo "Release $tag (Version $version, Pre-Release: $prerelease)"
+      - name: Final releases only from master
+        if: github.event_name == 'push' && steps.version.outputs.prerelease == 'false'
+        run: |
+          git fetch --no-tags origin master
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+            echo "::error::Finale Releases nur von Commits auf master (Release Candidates -rc.N sind von jedem Branch erlaubt)"
+            exit 1
+          fi
+      - name: Version must not be lower than the previous release
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          BASE: ${{ steps.version.outputs.base }}
+        run: |
+          prev=$(git tag -l 'hsm-v*' --sort=-v:refname | grep -vx "$TAG" | head -n1 || true)
+          echo "PREV_TAG=$prev" >> "$GITHUB_ENV"
+          [ -z "$prev" ] && { echo "Erstes Release"; exit 0; }
+          prev_base="${prev#hsm-v}"; prev_base="${prev_base%%-*}"
+          lowest=$(printf '%s\n%s\n' "$prev_base" "$BASE" | sort -V | head -n1)
+          if [ "$lowest" != "$prev_base" ]; then
+            echo "::error::Version $BASE ist kleiner als das vorherige Release $prev"
+            exit 1
+          fi
+          echo "Vorheriges Release: $prev"
+      - name: Release notes (CHANGELOG.md + commit list)
+        env:
+          BASE: ${{ steps.version.outputs.base }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          awk -v v="$BASE" 'index($0, "## [" v "]") == 1 {found=1; next} /^## \[/ || /^\[[^]]*\]: / {found=0} found' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md enthält keinen Abschnitt ## [$BASE]"
+            exit 1
+          fi
+          if [ -n "$PREV_TAG" ]; then range="$PREV_TAG..HEAD"; else range="$FORK_BASE..HEAD"; fi
+          {
+            echo
+            echo "### Alle Commits ($range)"
+            git log --no-merges --format='- %s (%h)' "$range" | sort
+          } >> notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: notes.md
+          retention-days: 30
+
+  gates:
+    # dieselbe Pipeline wie bei jedem Push: Lint, Security, Tests, Build, Image-Scan, Staging-Abnahme
+    name: 2 Pipeline
+    if: github.event_name == 'push'
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      packages: write # wird vom (hier übersprungenen) Deliver-Job der Pipeline angefordert
+
+  publish:
+    name: 3 Publish release
+    if: github.event_name == 'push'
+    needs: [prepare, gates]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # finale Releases über das Environment "production" (manuelle Freigabe möglich), Release Candidates über "staging"
+    environment: ${{ needs.prepare.outputs.prerelease == 'true' && 'staging' || 'production' }}
+    permissions:
+      contents: write # GitHub-Release anlegen
+      packages: write # Image nach GHCR
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+      - name: Binaries and SBOM from the pipeline run
+        uses: actions/download-artifact@v8
+        with:
+          pattern: gatus-*-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: sbom
+          path: dist
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum -- * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - name: Get image repository
+        run: echo "IMAGE=$(echo "ghcr.io/${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+      - uses: docker/login-action@v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=${{ env.VERSION }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.VERSION }},enable=${{ env.PRERELEASE == 'false' }}
+            type=raw,value=stable,enable=${{ env.PRERELEASE == 'false' }}
+          labels: |
+            org.opencontainers.image.version=${{ env.VERSION }}
+      - name: Build and push versioned image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          [ "$PRERELEASE" = "true" ] && flags+=(--prerelease)
+          gh release create "$TAG" dist/* --verify-tag "${flags[@]}" \
+            --title "Gatus HS Mainz $VERSION" --notes-file notes.md
+          {
+            echo "### Release $TAG veröffentlicht"
+            echo "- Image: \`$IMAGE:$VERSION\`"
+            echo "- Tags: $(echo "${{ steps.meta.outputs.tags }}" | tr '\n' ' ')"
+          } >> "$GITHUB_STEP_SUMMARY"

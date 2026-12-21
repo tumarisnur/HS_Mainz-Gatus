@@ -157,7 +157,12 @@ Im Changelog als `### Geändert – Upstream-Basis Gatus v5.39.0`; je nach Upstr
 - **Lokal (Git Bash):** Tag-Schema – gültig: `hsm-v1.0.0`, `hsm-v1.0.0-rc.1`, `hsm-v1.2.10`; abgelehnt: `v1.0.0`, `hsm-v1.0`, `hsm-v01.0.0`, `hsm-v1.0.0-beta`, `hsm-v1.0.0-rc.0`. Versionsvergleich (0.9.0 nach 1.0.0 → Fehler), Release Notes aus `CHANGELOG.md` (ohne Link-Definitionen), fehlender Abschnitt → Fehler, Commit-Liste seit Fork-Basis.
 - `actionlint` für alle geänderten Workflows ohne Befund.
 
-<!-- RELEASETEST -->
+- **Probelauf im PR #6:** Job „Prepare release“ ermittelt `hsm-v1.0.0` aus `CHANGELOG.md` und baut die Release Notes – grün.
+- **Echter Durchlauf mit Release Candidate `hsm-v1.0.0-rc.1`** ([Run](https://github.com/tumarisnur/HS_Mainz-Gatus/actions/runs/50907799346), [Release](https://github.com/tumarisnur/HS_Mainz-Gatus/releases/tag/hsm-v1.0.0-rc.1)):
+  - Prepare → komplette Pipeline als Gate (Lint, Security, Tests, 4 Builds, Image-Scan, SBOM, **Staging-Abnahme**) → Publish – alles grün.
+  - GitHub-Pre-Release „Gatus HS Mainz 1.0.0-rc.1“ mit Release Notes aus dem Changelog, Liste der 26 Commits seit Fork-Basis, Binaries für 4 Plattformen, SBOM und `SHA256SUMS.txt`.
+  - Image `ghcr.io/tumarisnur/hs_mainz-gatus:1.0.0-rc.1` für amd64 und arm64; `stable` und `1.0` wurden – wie gewollt – für den Release Candidate **nicht** gesetzt.
+  - *Erfahrung:* Der erste Versuch scheiterte im Schritt „Docker meta“ an einem kurzzeitigen Serverfehler von GitHub („No server is currently available“). Nur der fehlgeschlagene Job wurde neu gestartet (*Re-run failed jobs*) – Prepare und Pipeline mussten nicht wiederholt werden.
 
 ## 8. Herausforderungen und Erfahrungen
 

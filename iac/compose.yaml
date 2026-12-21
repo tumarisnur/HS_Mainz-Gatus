@@ -30,6 +30,12 @@ services:
       - "127.0.0.1:8099:8080"
     volumes:
       - ./gatus.yaml:/config/config.yaml:ro
+    # Teil D – Härtung zur Laufzeit (Least Privilege, gilt auch für Upstream-Images, die als root starten würden)
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
 
   prometheus:
     image: prom/prometheus:v3.5.0

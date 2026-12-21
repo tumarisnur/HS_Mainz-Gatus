@@ -1,0 +1,25 @@
+# Teil D: Konfiguration für den Secret-Scan (gitleaks) – Standardregeln + begründete Ausnahmen.
+# Jede Ausnahme ist ein bewusst geprüfter Fehlalarm (Triage siehe docs/devops/D-devsecops.md).
+title = "gitleaks – HS_Mainz-Gatus"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Upstream-Testdaten und Beispiel-Zertifikate für das mTLS-Beispiel (selbst erzeugt, nirgends im Einsatz)"
+paths = [
+  '''(^|/)\.examples/docker-compose-mtls/certs/''',
+  '''(^|/)testdata/[^/]+\.(key|pem|crt)$''',
+]
+
+[[allowlists]]
+description = "Dokumentierte Beispiel-bcrypt-Hashes für Basic Auth in README und Tests (keine echten Zugangsdaten)"
+condition = "AND"
+paths = [
+  '''(^|/)README\.md$''',
+  '''(^|/)[^/]+_test\.go$''',
+]
+regexTarget = "line"
+regexes = [
+  '''password-bcrypt-base64|expectedPasswordHash''',
+]

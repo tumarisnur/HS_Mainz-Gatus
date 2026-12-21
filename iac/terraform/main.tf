@@ -67,6 +67,9 @@ resource "aws_security_group" "gatus" {
     cidr_blocks = [var.allowed_ssh_cidr]
   }
 
+  # Ausgehender Verkehr muss offen sein: Gatus prüft beliebige externe Ziele (HTTP, DNS, ICMP) und lädt Images.
+  # Bewusst akzeptiertes Risiko, siehe docs/devops/D-devsecops.md (Risikoakzeptanz).
+  #trivy:ignore:AWS-0104
   egress {
     description = "Ausgehend: Images, Updates, Health-Checks externer Ziele"
     from_port   = 0

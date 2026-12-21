@@ -10,7 +10,7 @@ import (
 
 	"github.com/TwiN/gatus/v5/alerting/alert"
 	"github.com/TwiN/gatus/v5/config/endpoint"
-	"github.com/google/go-github/v48/github"
+	"github.com/google/go-github/v86/github"
 	"golang.org/x/oauth2"
 	"gopkg.in/yaml.v3"
 )

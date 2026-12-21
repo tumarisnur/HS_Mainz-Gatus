@@ -93,9 +93,9 @@ flowchart TB
 | **DEV** | eigener Rechner | `twinproduction/gatus:v5.38.0` (festes Upstream-Release) | `.env` | `docker compose up -d` |
 | **CI-Staging** (kurzlebig) | GitHub-Actions-Runner | `gatus:ci` – frisch in Stufe 4 gebaut | Zufallspasswörter je Lauf | automatisch, Stufe 5 der Pipeline |
 | **Staging** | AWS-VM | `ghcr.io/tumarisnur/hs_mainz-gatus:dev` | `environments/staging.env`, `terraform/environments/staging.tfvars` | `terraform apply` |
-| **PROD** | AWS-VM | `ghcr.io/tumarisnur/hs_mainz-gatus:latest` | `environments/prod.env`, `terraform/environments/prod.tfvars` | `terraform apply` nach Freigabe |
+| **PROD** | AWS-VM | `ghcr.io/tumarisnur/hs_mainz-gatus:1.0.0` – feste Release-Version ([Teil E](E-release.md)) | `environments/prod.env`, `terraform/environments/prod.tfvars` | `terraform apply` nach Freigabe |
 
-Damit ist die Kette aus Teil A geschlossen: **Code → Build → Test → Image (Teil A) → Ausrollen per IaC (Teil B) → Überwachen (Teil C)**. Die Images `:dev` und `:latest` veröffentlicht die Pipeline (Stufe 6) automatisch aus den Branches `dev` und `master`.
+Damit ist die Kette aus Teil A geschlossen: **Code → Build → Test → Image (Teil A) → Ausrollen per IaC (Teil B) → Überwachen (Teil C)**. Das Image `:dev` veröffentlicht die Pipeline (Stufe 6) automatisch aus dem Branch `dev`; Versionen für die Produktion (`:1.0.0`, …) entstehen durch den Release-Workflow aus Teil E.
 
 ### Server bereitstellen (Staging oder Prod)
 

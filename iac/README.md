@@ -83,7 +83,7 @@ unterscheiden sich:
 | --- | --- | --- |
 | DEV (lokal) | `docker compose up -d` | `twinproduction/gatus:v5.38.0` |
 | Staging | `docker compose --env-file .env --env-file environments/staging.env up -d` | `ghcr.io/tumarisnur/hs_mainz-gatus:dev` (aus der Pipeline) |
-| Prod | `docker compose --env-file .env --env-file environments/prod.env up -d` | `ghcr.io/tumarisnur/hs_mainz-gatus:latest` (aus der Pipeline) |
+| Prod | `docker compose --env-file .env --env-file environments/prod.env up -d` | `ghcr.io/tumarisnur/hs_mainz-gatus:1.0.0` (feste Release-Version) |
 
 Den Server für Staging oder Prod stellt Terraform bereit (`terraform/`), der
 laufende Stack lässt sich mit `python tests/acceptance_test.py` prüfen. Details:

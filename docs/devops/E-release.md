@@ -16,6 +16,7 @@ Kapitel 10 („Release-Management und Versionskontrolle“) lag uns nicht als Fo
 Wir nutzen ein **vereinfachtes Git Flow** mit zwei dauerhaften Branches und kurzlebigen Feature-Branches:
 
 ```mermaid
+%%{init: {'gitGraph': {'mainBranchName': 'master'}}}%%
 gitGraph
     commit id: "Upstream v5.38.0+21"
     branch dev
@@ -32,16 +33,15 @@ gitGraph
     commit id: "fix(deps)"
     checkout dev
     merge "TN/devsecops" id: "PR #5"
-    checkout main
+    checkout master
     merge dev id: "Release-PR" tag: "hsm-v1.0.0"
     branch "hotfix/tls"
     commit id: "fix: ..."
-    checkout main
+    checkout master
     merge "hotfix/tls" tag: "hsm-v1.0.1"
     checkout dev
-    merge main id: "Hotfix zurück nach dev"
+    merge master id: "Hotfix zurück nach dev"
 ```
-*(`main` im Diagramm = unser Branch `master`.)*
 
 | Branch | Zweck | Wer schreibt? | Umgebung / Image |
 |---|---|---|---|
